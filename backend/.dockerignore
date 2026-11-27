@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+storage/skin-images/*
+!storage/skin-images/.gitkeep

@@ -1,0 +1,404 @@
+[
+  {
+    "id": "ing_niacinamide",
+    "name": "Niacinamide",
+    "inci_name": "Niacinamide (Vitamin B3)",
+    "category": "Tone + Oil Balance",
+    "description": "Multi-functional water-soluble vitamin that helps balance surface oiliness, support natural ceramide synthesis, and improve the visual appearance of uneven skin tone and enlarged pores.",
+    "benefits": [
+      "Helps balance surface sebum and daytime shine",
+      "Visually refines the look of enlarged pores",
+      "Supports skin barrier lipid maintenance",
+      "Promotes a more uniform, luminous tone"
+    ],
+    "concerns": ["oiliness", "pigmentation", "dark_spots", "uneven_texture", "acne_like"],
+    "skin_types": ["combination", "oily", "dry", "normal", "sensitive"],
+    "sensitivity_level": "low",
+    "usage_notes": "Well tolerated across nearly all skin types. Can be layered smoothly with hydrating humectants and ceramides.",
+    "routine_position": ["AM", "PM"],
+    "suggested_frequency": "Daily (AM & PM)",
+    "conflicts": [
+      {
+        "ingredient_id": "ing_glycolic_acid",
+        "description": "When used in high concentrations alongside strong low-pH AHAs, mild transient flushing may occur. Consider alternating application times (e.g. Niacinamide in AM, AHA in PM)."
+      }
+    ],
+    "compatibility_tags": ["barrier_safe", "oil_balancing", "non_comedogenic", "antioxidant_support"]
+  },
+  {
+    "id": "ing_hyaluronic_acid",
+    "name": "Hyaluronic Acid",
+    "inci_name": "Sodium Hyaluronate / Hyaluronic Acid",
+    "category": "Hydration / Barrier",
+    "description": "Physiological humectant capable of binding extensive moisture within upper epidermal layers, promoting a plump, supple appearance and relieving surface tightness.",
+    "benefits": [
+      "Binds surface water to alleviate dehydration",
+      "Helps improve the appearance of fine dehydration lines",
+      "Non-greasy, weightless hydration delivery"
+    ],
+    "concerns": ["dryness", "uneven_texture"],
+    "skin_types": ["combination", "oily", "dry", "normal", "sensitive"],
+    "sensitivity_level": "low",
+    "usage_notes": "Apply to slightly damp skin and seal with a barrier moisturizer to prevent trans-epidermal moisture evaporation in dry climates.",
+    "routine_position": ["AM", "PM"],
+    "suggested_frequency": "Daily (AM & PM)",
+    "conflicts": [],
+    "compatibility_tags": ["universal_tolerance", "hydrating", "gentle", "barrier_safe"]
+  },
+  {
+    "id": "ing_ceramides",
+    "name": "Ceramides (NP, AP, EOP)",
+    "inci_name": "Ceramide Complex (NP, AP, EOP, Phytosphingosine)",
+    "category": "Hydration / Barrier",
+    "description": "Essential intercellular lipids naturally constituting over 50% of the stratum corneum barrier matrix. Replenishes moisture retention and fortifies resistance against environmental stressors.",
+    "benefits": [
+      "Reinforces compromised lipid barrier feel",
+      "Helps reduce trans-epidermal water loss (TEWL)",
+      "Supports skin comfort and elasticity"
+    ],
+    "concerns": ["dryness", "redness", "sensitivity"],
+    "skin_types": ["combination", "dry", "sensitive", "normal"],
+    "sensitivity_level": "low",
+    "usage_notes": "Foundational restorative active. Highly recommended for sensitive, sensitized, or barrier-compromised skin.",
+    "routine_position": ["AM", "PM"],
+    "suggested_frequency": "Daily (AM & PM)",
+    "conflicts": [],
+    "compatibility_tags": ["barrier_restorative", "soothing", "universal_tolerance", "lipid_replenishing"]
+  },
+  {
+    "id": "ing_panthenol",
+    "name": "Panthenol (Pro-Vitamin B5)",
+    "inci_name": "D-Panthenol",
+    "category": "Soothing & Barrier",
+    "description": "Pro-vitamin that penetrates readily and hydrolyzes to pantothenic acid. Acts as a soothing humectant that comforts sensitized skin and eases visible redness.",
+    "benefits": [
+      "Visibly soothes and calms reactive redness",
+      "Provides barrier-cushioning moisture",
+      "Promotes comfortable epidermal recovery"
+    ],
+    "concerns": ["redness", "dryness", "sensitivity"],
+    "skin_types": ["sensitive", "dry", "combination", "normal", "oily"],
+    "sensitivity_level": "low",
+    "usage_notes": "Extremely gentle. Can be used multiple times daily without risk of irritation or sensitization.",
+    "routine_position": ["AM", "PM"],
+    "suggested_frequency": "Daily (AM & PM)",
+    "conflicts": [],
+    "compatibility_tags": ["gentle", "calming", "barrier_safe", "comforting"]
+  },
+  {
+    "id": "ing_squalane",
+    "name": "Squalane",
+    "inci_name": "Plant-Derived Squalane (100%)",
+    "category": "Hydration / Barrier",
+    "description": "Hydrogenated, shelf-stable form of squalene, an organic lipid naturally found in human sebum. Delivers silky, non-greasy emollience and locks in hydration.",
+    "benefits": [
+      "Mimics natural skin lipids without clogging pores",
+      "Locks in hydration over water-based humectants",
+      "Non-comedogenic and fast-absorbing"
+    ],
+    "concerns": ["dryness", "uneven_texture"],
+    "skin_types": ["dry", "combination", "normal", "sensitive"],
+    "sensitivity_level": "low",
+    "usage_notes": "Press 2-3 drops over moisturizer or mix into daytime cream for supple barrier protection.",
+    "routine_position": ["AM", "PM"],
+    "suggested_frequency": "Daily (PM or AM/PM)",
+    "conflicts": [],
+    "compatibility_tags": ["non_comedogenic", "emollient", "gentle", "lipid_sealing"]
+  },
+  {
+    "id": "ing_salicylic_acid",
+    "name": "Salicylic Acid (BHA)",
+    "inci_name": "Salicylic Acid (0.5% - 2.0%)",
+    "category": "Oil Control / Clarity",
+    "description": "Lipophilic (oil-soluble) beta-hydroxy acid that penetrates into pore interiors, helping dissolve superficial follicular debris, balance sebum, and minimize congestion.",
+    "benefits": [
+      "Penetrates sebum to clarify pore congestion",
+      "Helps improve the appearance of blemish-prone areas",
+      "Refines surface texture around the T-zone"
+    ],
+    "concerns": ["acne_like", "oiliness", "uneven_texture"],
+    "skin_types": ["oily", "combination"],
+    "sensitivity_level": "medium",
+    "usage_notes": "Introduce gradually 2-3 evenings weekly. For sensitive skin, select buffered formulations (0.5-1.0%) and follow with a barrier moisturizer.",
+    "routine_position": ["PM"],
+    "suggested_frequency": "2-3 nights per week",
+    "conflicts": [
+      {
+        "ingredient_id": "ing_glycolic_acid",
+        "description": "Layering multiple chemical exfoliants (BHA + strong AHA) simultaneously can overwhelm the barrier. Separate into different days or alternate AM/PM."
+      },
+      {
+        "ingredient_id": "ing_lactic_acid",
+        "description": "Avoid stacking multiple exfoliating acids in the same routine step. Use on alternating evenings."
+      }
+    ],
+    "compatibility_tags": ["pore_clarifying", "oil_balancing", "exfoliating", "active"]
+  },
+  {
+    "id": "ing_zinc_pca",
+    "name": "Zinc PCA",
+    "inci_name": "Zinc Pyrrolidone Carboxylic Acid",
+    "category": "Oil Control",
+    "description": "Physiological complex of zinc and L-PCA that helps moderate excess daytime sebum production while maintaining natural skin moisture balance.",
+    "benefits": [
+      "Helps regulate excess visual sebum",
+      "Clarifies skin appearance without drying",
+      "Supports skin flora balance and comfort"
+    ],
+    "concerns": ["oiliness", "acne_like"],
+    "skin_types": ["oily", "combination"],
+    "sensitivity_level": "low",
+    "usage_notes": "Ideal daytime oil-balancer. Often combined with Niacinamide for comprehensive T-zone shine management.",
+    "routine_position": ["AM", "PM"],
+    "suggested_frequency": "Daily (AM & PM)",
+    "conflicts": [],
+    "compatibility_tags": ["oil_balancing", "non_drying", "tzone_focus"]
+  },
+  {
+    "id": "ing_centella_asiatica",
+    "name": "Centella Asiatica (Cica)",
+    "inci_name": "Centella Asiatica Extract / Madecassoside",
+    "category": "Soothing",
+    "description": "Medicinal herb extract rich in triterpenic derivatives (Madecassoside, Asiaticoside) renowned for antioxidant defense and calming cutaneous reactivity.",
+    "benefits": [
+      "Visibly calms skin flushing and transient irritation",
+      "Reinforces micro-barrier resilience",
+      "Provides gentle antioxidant protection"
+    ],
+    "concerns": ["redness", "sensitivity", "acne_like"],
+    "skin_types": ["sensitive", "combination", "dry", "normal", "oily"],
+    "sensitivity_level": "low",
+    "usage_notes": "Exceptional tolerance profile. Highly beneficial when rebalancing skin after sun exposure or active introduction.",
+    "routine_position": ["AM", "PM"],
+    "suggested_frequency": "Daily (AM & PM)",
+    "conflicts": [],
+    "compatibility_tags": ["soothing", "barrier_safe", "calming", "antioxidant"]
+  },
+  {
+    "id": "ing_azelaic_acid",
+    "name": "Azelaic Acid",
+    "inci_name": "Azelaic Acid / Potassium Azeloyl Diglycinate",
+    "category": "Tone + Redness & Clarity",
+    "description": "Dicarboxylic acid that visibly addresses multiple concerns simultaneously: eases redness appearance, targets post-blemish discoloration, and smooths surface texture.",
+    "benefits": [
+      "Improves appearance of post-blemish marks and tone irregularity",
+      "Visibly reduces facial redness and flushing",
+      "Gentle pore clarity suitable for reactive skin"
+    ],
+    "concerns": ["pigmentation", "dark_spots", "redness", "acne_like", "uneven_texture"],
+    "skin_types": ["combination", "oily", "sensitive", "normal", "dry"],
+    "sensitivity_level": "low",
+    "usage_notes": "Generally milder than traditional AHAs. Can be used in daytime with sunscreen or at night.",
+    "routine_position": ["AM", "PM"],
+    "suggested_frequency": "Daily (AM or PM)",
+    "conflicts": [],
+    "compatibility_tags": ["tone_evening", "soothing", "clarity", "multi_benefit"]
+  },
+  {
+    "id": "ing_tranexamic_acid",
+    "name": "Tranexamic Acid",
+    "inci_name": "Tranexamic Acid (2% - 5%)",
+    "category": "Tone-Evening",
+    "description": "Amino acid derivative that helps interrupt the pathways responsible for UV-induced dark spots and uneven pigmentation, promoting a more uniform complexion.",
+    "benefits": [
+      "Helps fade the appearance of stubborn dark spots",
+      "Promotes uniform, clear-looking skin tone",
+      "Synergizes effectively with Niacinamide and Alpha Arbutin"
+    ],
+    "concerns": ["pigmentation", "dark_spots"],
+    "skin_types": ["combination", "normal", "dry", "oily"],
+    "sensitivity_level": "low",
+    "usage_notes": "Non-exfoliating brightening active. Safe for everyday use and pairs well with daytime broad-spectrum SPF.",
+    "routine_position": ["AM", "PM"],
+    "suggested_frequency": "Daily (AM & PM)",
+    "conflicts": [],
+    "compatibility_tags": ["brightening", "tone_evening", "gentle", "spot_targeting"]
+  },
+  {
+    "id": "ing_alpha_arbutin",
+    "name": "Alpha Arbutin",
+    "inci_name": "Alpha-Arbutin (1% - 2%)",
+    "category": "Brightening / Tone",
+    "description": "Naturally derived glucoside that helps moderate melanin formation pathways, improving the visual look of sun spots, age spots, and uneven tone.",
+    "benefits": [
+      "Visibly targets hyperpigmentation and sun spots",
+      "Gentle brightening alternative to harsh lightening agents",
+      "Promotes radiant, luminous skin tone"
+    ],
+    "concerns": ["pigmentation", "dark_spots"],
+    "skin_types": ["combination", "dry", "normal", "oily", "sensitive"],
+    "sensitivity_level": "low",
+    "usage_notes": "Apply twice daily under moisturizer. Must be paired with broad-spectrum SPF 30+ in the morning.",
+    "routine_position": ["AM", "PM"],
+    "suggested_frequency": "Daily (AM & PM)",
+    "conflicts": [],
+    "compatibility_tags": ["brightening", "tone_evening", "gentle"]
+  },
+  {
+    "id": "ing_vitamin_c",
+    "name": "Vitamin C (Stabilized Esters)",
+    "inci_name": "Ascorbyl Glucoside / 3-O-Ethyl Ascorbic Acid",
+    "category": "Antioxidant & Brightening",
+    "description": "Stabilized non-irritating vitamin C derivatives that scavenge free radicals, defend against environmental oxidative stress, and support radiant tone clarity.",
+    "benefits": [
+      "Powerful antioxidant shield against environmental pollutants",
+      "Promotes a bright, energized complexion appearance",
+      "Helps diminish the look of post-blemish surface marks"
+    ],
+    "concerns": ["pigmentation", "dark_spots", "uneven_texture"],
+    "skin_types": ["normal", "combination", "oily", "dry"],
+    "sensitivity_level": "medium",
+    "usage_notes": "Best applied in the morning under sunscreen to supercharge daytime environmental defense.",
+    "routine_position": ["AM"],
+    "suggested_frequency": "Daily (AM)",
+    "conflicts": [
+      {
+        "ingredient_id": "ing_glycolic_acid",
+        "description": "Combining pure L-Ascorbic Acid and strong glycolic acid in the same step can increase sensitivity risk. Space between morning and evening."
+      }
+    ],
+    "compatibility_tags": ["antioxidant", "daytime_defense", "brightening"]
+  },
+  {
+    "id": "ing_lactic_acid",
+    "name": "Lactic Acid",
+    "inci_name": "Lactic Acid (5% - 10%)",
+    "category": "Gentle Surface Smoothing",
+    "description": "Alpha-hydroxy acid with a larger molecular size that exfoliates surface skin cells gently while drawing in moisture due to its intrinsic humectant nature.",
+    "benefits": [
+      "Encourages gentle surface cell turnover",
+      "Hydrates while refining texture",
+      "Milder than smaller-molecule AHAs"
+    ],
+    "concerns": ["uneven_texture", "dryness", "pigmentation"],
+    "skin_types": ["dry", "combination", "normal"],
+    "sensitivity_level": "medium",
+    "usage_notes": "Use 2-3 evenings per week. Avoid using alongside other chemical exfoliants or physical scrubs on the same evening.",
+    "routine_position": ["PM"],
+    "suggested_frequency": "2-3 nights per week",
+    "conflicts": [
+      {
+        "ingredient_id": "ing_salicylic_acid",
+        "description": "Layering multiple chemical exfoliants increases irritation potential. Alternate nights."
+      },
+      {
+        "ingredient_id": "ing_glycolic_acid",
+        "description": "Redundant AHA exfoliation. Choose one chemical exfoliant per routine."
+      }
+    ],
+    "compatibility_tags": ["exfoliating", "hydrating_aha", "smoothing"]
+  },
+  {
+    "id": "ing_gluconolactone",
+    "name": "Gluconolactone (PHA)",
+    "inci_name": "Gluconolactone",
+    "category": "Gentle Surface Smoothing",
+    "description": "Polyhydroxy acid with multiple hydroxyl groups and a bulky molecular footprint that exfoliates the outermost surface without penetrating aggressively.",
+    "benefits": [
+      "Ultra-gentle epidermal smoothing suitable for sensitive skin",
+      "Provides natural antioxidant and humectant benefits",
+      "Strengthens skin barrier resilience over time"
+    ],
+    "concerns": ["uneven_texture", "sensitivity", "dryness"],
+    "skin_types": ["sensitive", "combination", "dry", "normal"],
+    "sensitivity_level": "low",
+    "usage_notes": "Ideal alternative for individuals sensitive to traditional AHAs. Can be used in morning or evening.",
+    "routine_position": ["AM", "PM"],
+    "suggested_frequency": "3-4 times per week",
+    "conflicts": [],
+    "compatibility_tags": ["sensitive_friendly", "gentle_pha", "barrier_safe", "smoothing"]
+  },
+  {
+    "id": "ing_allantoin",
+    "name": "Allantoin",
+    "inci_name": "Allantoin",
+    "category": "Soothing & Comfort",
+    "description": "Calming compound found naturally in comfrey and sugar beets that softens the skin, diminishes feelings of irritation, and protects against drying environments.",
+    "benefits": [
+      "Soothes sensitive, reactive, and stressed skin",
+      "Softens rough surface texture",
+      "Enhances skin comfort and barrier tranquility"
+    ],
+    "concerns": ["redness", "sensitivity", "dryness"],
+    "skin_types": ["sensitive", "dry", "combination", "normal", "oily"],
+    "sensitivity_level": "low",
+    "usage_notes": "Safe, gentle, and compatible with all actives. Serves as a soothing buffer in active formulations.",
+    "routine_position": ["AM", "PM"],
+    "suggested_frequency": "Daily (AM & PM)",
+    "conflicts": [],
+    "compatibility_tags": ["gentle", "soothing", "universal_tolerance"]
+  },
+  {
+    "id": "ing_glycolic_acid",
+    "name": "Glycolic Acid",
+    "inci_name": "Glycolic Acid (5% - 8%)",
+    "category": "Intensive Texture Smoothing",
+    "description": "Smallest molecular weight AHA with high epidermal penetration, accelerating cellular renewal and dramatically improving the appearance of surface texture and dullness.",
+    "benefits": [
+      "Fast-acting cellular renewal and texture smoothing",
+      "Visibly enhances luminosity and clarity",
+      "Helps improve the look of photo-induced roughness"
+    ],
+    "concerns": ["uneven_texture", "pigmentation"],
+    "skin_types": ["normal", "oily", "combination"],
+    "sensitivity_level": "high",
+    "usage_notes": "Potent exfoliant. Limit use to 1-2 evenings per week. High sensitivity skin should choose milder PHAs or Lactic Acid instead.",
+    "routine_position": ["PM"],
+    "suggested_frequency": "1-2 nights per week",
+    "conflicts": [
+      {
+        "ingredient_id": "ing_salicylic_acid",
+        "description": "High risk of irritation when used together. Never layer simultaneously."
+      },
+      {
+        "ingredient_id": "ing_lactic_acid",
+        "description": "Avoid combining multiple AHA exfoliants in the same regimen."
+      },
+      {
+        "ingredient_id": "ing_vitamin_c",
+        "description": "May increase cutaneous sensitivity when applied together. Separate AM and PM."
+      }
+    ],
+    "compatibility_tags": ["potent_exfoliant", "texture_refining", "use_with_caution_if_sensitive"]
+  },
+  {
+    "id": "ing_bakuchiol",
+    "name": "Bakuchiol",
+    "inci_name": "Bakuchiol (1% - 2%)",
+    "category": "Gentle Smoothing & Tone",
+    "description": "Botanical phytochemical extracted from Psoralea corylifolia seeds that targets fine lines, tone clarity, and surface firmness without causing retinoid-associated peeling or photosensitivity.",
+    "benefits": [
+      "Supports skin smoothness and visual elasticity",
+      "Non-photosensitizing; safe for daytime and nighttime use",
+      "Gentle alternative for sensitive skin unable to tolerate retinoids"
+    ],
+    "concerns": ["uneven_texture", "pigmentation", "dark_spots"],
+    "skin_types": ["sensitive", "dry", "combination", "normal", "oily"],
+    "sensitivity_level": "low",
+    "usage_notes": "Can be used morning and night. Layers well with hydrating humectants and ceramides.",
+    "routine_position": ["AM", "PM"],
+    "suggested_frequency": "Daily (AM or PM)",
+    "conflicts": [],
+    "compatibility_tags": ["gentle", "plant_derived", "retinol_alternative", "barrier_safe"]
+  },
+  {
+    "id": "ing_glycerin",
+    "name": "Glycerin",
+    "inci_name": "Glycerin (Vegetable)",
+    "category": "Hydration / Barrier",
+    "description": "Classic physiological trivalent alcohol and gold-standard humectant that mimics the skin's natural moisturizing factor (NMF), enhancing water retention across strata.",
+    "benefits": [
+      "Provides sustained deep hydration",
+      "Restores supple stratum corneum feel",
+      "Universal tolerance with zero comedogenicity"
+    ],
+    "concerns": ["dryness"],
+    "skin_types": ["combination", "dry", "oily", "normal", "sensitive"],
+    "sensitivity_level": "low",
+    "usage_notes": "Foundational in water-based cleansers, serums, and barrier moisturizers.",
+    "routine_position": ["AM", "PM"],
+    "suggested_frequency": "Daily (AM & PM)",
+    "conflicts": [],
+    "compatibility_tags": ["universal_tolerance", "hydrating", "nmf_component"]
+  }
+]
