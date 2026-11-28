@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { registerServerUser } from "@/lib/db/server-auth";
 
+export const dynamic = "force-dynamic";
+
 export async function POST(req: Request) {
   try {
     const body = await req.json();
@@ -60,7 +62,6 @@ export async function POST(req: Request) {
       },
       { status: 201 }
     );
-    }
   } catch (err: any) {
     console.error("[API register] Error:", err);
     return NextResponse.json(
