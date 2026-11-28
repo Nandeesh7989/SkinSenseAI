@@ -55,6 +55,7 @@ backend/storage/skin-images/*
 *.db
 *.sqlite
 *.sqlite3
+data/users_auth.json
 
 # Operating System Files
 .DS_Store
