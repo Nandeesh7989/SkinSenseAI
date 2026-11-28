@@ -151,17 +151,35 @@ export const LoginForm: React.FC = () => {
       </div>
 
       {/* Demo helper */}
-      <div className="flex items-center justify-between pt-2 text-xs text-slate-500 border-t border-slate-100">
-        <button
-          type="button"
-          onClick={handleQuickFill}
-          className="text-teal-600 hover:text-teal-700 font-medium underline underline-offset-2"
-        >
-          Fill demo credentials
-        </button>
-        <div className="flex items-center gap-1 text-slate-400">
-          <ShieldCheck className="w-3.5 h-3.5 text-teal-600" />
-          <span>Encrypted Session</span>
+      <div className="flex flex-col gap-2 pt-2 text-xs text-slate-500 border-t border-slate-100">
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] font-semibold text-slate-500">Seeded SQLite Accounts:</span>
+          <div className="flex items-center gap-1 text-slate-400">
+            <ShieldCheck className="w-3.5 h-3.5 text-teal-600" />
+            <span>SQLite Auth</span>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setFormData({ email: "elena.vance@skinsense.ai", password: "SkinSense@2026Safe" });
+              setErrors({});
+            }}
+            className="px-2.5 py-1 rounded-lg bg-teal-50 border border-teal-200 text-teal-700 hover:bg-teal-100 text-[11px] font-medium transition-colors"
+          >
+            Dr. Elena Vance
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setFormData({ email: "test@skinsense.ai", password: "Password123!" });
+              setErrors({});
+            }}
+            className="px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 hover:bg-slate-200 text-[11px] font-medium transition-colors"
+          >
+            Test User
+          </button>
         </div>
       </div>
 

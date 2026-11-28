@@ -1,170 +1,156 @@
-import { supabase, isSupabaseConfigured } from "@/lib/supabase/client";
+/**
+ * SkinSense AI - Real Backend Authentication Service
+ * Communicates with FastAPI backend + SQLite database.
+ * Enforces real credential verification, bcrypt password checks, and JWT session handling.
+ */
 import { AuthResponse, LoginInput, RegisterInput, User } from "@/types/user";
 
 const STORAGE_KEY_USER = "skinsense_user";
 const STORAGE_KEY_TOKEN = "skinsense_auth_token";
 
+function getBackendBaseUrl(): string {
+  if (process.env.NEXT_PUBLIC_API_BASE_URL) {
+    return process.env.NEXT_PUBLIC_API_BASE_URL.replace(/\/+$/, "");
+  }
+  if (process.env.NEXT_PUBLIC_BACKEND_API_URL) {
+    const base = process.env.NEXT_PUBLIC_BACKEND_API_URL.replace(/\/+$/, "");
+    return base.endsWith("/api/v1") ? base : `${base}/api/v1`;
+  }
+  return "http://localhost:8000/api/v1";
+}
+
+/**
+ * Registers a new user in the SQLite database via FastAPI.
+ * Returns error if email already exists or credentials are invalid.
+ */
 export async function registerUser(input: RegisterInput): Promise<AuthResponse> {
-  // Simulate network latency for realistic health-tech UI experience
-  await new Promise((resolve) => setTimeout(resolve, 600));
+  const baseUrl = getBackendBaseUrl();
+  const endpoint = `${baseUrl}/auth/register`;
 
   try {
-    if (isSupabaseConfigured() && supabase) {
-      const { data: authData, error: authError } = await supabase.auth.signUp({
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        full_name: input.fullName.trim(),
         email: input.email.trim().toLowerCase(),
         password: input.password,
-        options: {
-          data: {
-            full_name: input.fullName.trim(),
-          },
-        },
-      });
+      }),
+    });
 
-      if (authError) {
-        return {
-          user: null,
-          error: authError.message || "Registration failed. Please try again.",
-          success: false,
-        };
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      let errorMessage = "Registration failed. Please check your information.";
+      if (typeof errorData.detail === "string") {
+        errorMessage = errorData.detail;
+      } else if (Array.isArray(errorData.detail)) {
+        errorMessage = errorData.detail.map((d: any) => d.msg || d).join(", ");
       }
-
-      if (authData.user) {
-        const newUser: User = {
-          id: authData.user.id,
-          name: input.fullName.trim(),
-          email: input.email.trim().toLowerCase(),
-          createdAt: new Date().toISOString(),
-        };
-
-        // Insert into public.users table
-        await supabase.from("users").insert({
-          id: newUser.id,
-          name: newUser.name,
-          email: newUser.email,
-        });
-
-        if (typeof window !== "undefined") {
-          localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(newUser));
-        }
-
-        return { user: newUser, error: null, success: true };
-      }
-    }
-
-    // Prototype / Development Local Auth Service (Fast & Reliable Fallback)
-    const storedUsersJson = typeof window !== "undefined" ? localStorage.getItem("skinsense_registered_users") : null;
-    const registeredUsers: Array<{ email: string; name: string; id: string }> = storedUsersJson
-      ? JSON.parse(storedUsersJson)
-      : [];
-
-    const normalizedEmail = input.email.trim().toLowerCase();
-    const existing = registeredUsers.find((u) => u.email === normalizedEmail);
-
-    if (existing) {
       return {
         user: null,
-        error: "An account with this email address already exists.",
+        error: errorMessage,
         success: false,
       };
     }
 
-    const newUser: User = {
-      id: "usr_" + Math.random().toString(36).substring(2, 11),
-      name: input.fullName.trim(),
-      email: normalizedEmail,
-      createdAt: new Date().toISOString(),
-    };
-
-    registeredUsers.push({ email: newUser.email, name: newUser.name, id: newUser.id });
-
-    if (typeof window !== "undefined") {
-      localStorage.setItem("skinsense_registered_users", JSON.stringify(registeredUsers));
-      localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(newUser));
-      localStorage.setItem(STORAGE_KEY_TOKEN, "sk_session_" + Date.now());
-    }
-
-    return { user: newUser, error: null, success: true };
-  } catch (err: unknown) {
-    console.error("Registration error:", err);
-    return {
-      user: null,
-      error: "Something went wrong during registration. Please try again.",
-      success: false,
-    };
-  }
-}
-
-export async function loginUser(input: LoginInput): Promise<AuthResponse> {
-  // Simulate network latency for realistic health-tech UI experience
-  await new Promise((resolve) => setTimeout(resolve, 600));
-
-  try {
-    if (isSupabaseConfigured() && supabase) {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: input.email.trim().toLowerCase(),
-        password: input.password,
-      });
-
-      if (error) {
-        return {
-          user: null,
-          error: "Invalid email or password. Please check your credentials.",
-          success: false,
-        };
-      }
-
-      if (data.user) {
-        const user: User = {
-          id: data.user.id,
-          name: data.user.user_metadata?.full_name || "SkinSense Member",
-          email: data.user.email || input.email,
-          createdAt: data.user.created_at,
-        };
-
-        if (typeof window !== "undefined") {
-          localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(user));
-        }
-
-        return { user, error: null, success: true };
-      }
-    }
-
-    // Local prototype fallback: Accept any valid registered user or valid test email
-    const normalizedEmail = input.email.trim().toLowerCase();
-    const storedUsersJson = typeof window !== "undefined" ? localStorage.getItem("skinsense_registered_users") : null;
-    const registeredUsers: Array<{ email: string; name: string; id: string }> = storedUsersJson
-      ? JSON.parse(storedUsersJson)
-      : [];
-
-    const found = registeredUsers.find((u) => u.email === normalizedEmail);
-
+    const data = await response.json();
     const user: User = {
-      id: found?.id || "usr_demo_" + Math.random().toString(36).substring(2, 9),
-      name: found?.name || (normalizedEmail.includes("@") ? normalizedEmail.split("@")[0].replace(/[._]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : "Dr. Elena Vance"),
-      email: normalizedEmail,
-      createdAt: new Date().toISOString(),
+      id: data.user.id,
+      name: data.user.name,
+      email: data.user.email,
+      createdAt: data.user.created_at || new Date().toISOString(),
     };
 
     if (typeof window !== "undefined") {
       localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(user));
-      localStorage.setItem(STORAGE_KEY_TOKEN, "sk_session_" + Date.now());
+      if (data.access_token) {
+        localStorage.setItem(STORAGE_KEY_TOKEN, data.access_token);
+      }
     }
 
     return { user, error: null, success: true };
   } catch (err: unknown) {
-    console.error("Login error:", err);
+    console.error("[Auth] Registration network error:", err);
     return {
       user: null,
-      error: "Something went wrong. Please check your network and try again.",
+      error: "Unable to reach the authentication service. Please ensure the backend is running.",
       success: false,
     };
   }
 }
 
+/**
+ * Authenticates user credentials strictly against the SQLite database.
+ * Rejects incorrect passwords, nonexistent accounts, or empty logins.
+ * NEVER accepts invalid credentials.
+ */
+export async function loginUser(input: LoginInput): Promise<AuthResponse> {
+  const baseUrl = getBackendBaseUrl();
+  const endpoint = `${baseUrl}/auth/login`;
+
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        email: input.email.trim().toLowerCase(),
+        password: input.password,
+      }),
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      let errorMessage = "Invalid email or password.";
+      if (typeof errorData.detail === "string") {
+        errorMessage = errorData.detail;
+      } else if (response.status === 401) {
+        errorMessage = "Invalid email or password.";
+      }
+      return {
+        user: null,
+        error: errorMessage,
+        success: false,
+      };
+    }
+
+    const data = await response.json();
+    const user: User = {
+      id: data.user.id,
+      name: data.user.name,
+      email: data.user.email,
+      createdAt: data.user.created_at || new Date().toISOString(),
+    };
+
+    if (typeof window !== "undefined") {
+      localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(user));
+      if (data.access_token) {
+        localStorage.setItem(STORAGE_KEY_TOKEN, data.access_token);
+      }
+    }
+
+    return { user, error: null, success: true };
+  } catch (err: unknown) {
+    console.error("[Auth] Login network error:", err);
+    return {
+      user: null,
+      error: "Unable to reach the authentication service. Please verify your connection or ensure backend is running.",
+      success: false,
+    };
+  }
+}
+
+/**
+ * Returns current authenticated user from local storage if a valid token exists.
+ */
 export function getCurrentUser(): User | null {
   if (typeof window === "undefined") return null;
   const userJson = localStorage.getItem(STORAGE_KEY_USER);
-  if (!userJson) return null;
+  const token = localStorage.getItem(STORAGE_KEY_TOKEN);
+  if (!userJson || !token) return null;
   try {
     return JSON.parse(userJson) as User;
   } catch {
@@ -172,12 +158,48 @@ export function getCurrentUser(): User | null {
   }
 }
 
+/**
+ * Returns the stored JWT access token for authenticated API requests.
+ */
+export function getAuthToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return localStorage.getItem(STORAGE_KEY_TOKEN);
+}
+
+/**
+ * Clears user session and tokens upon logout.
+ */
 export async function logoutUser(): Promise<void> {
-  if (isSupabaseConfigured() && supabase) {
-    await supabase.auth.signOut();
-  }
   if (typeof window !== "undefined") {
     localStorage.removeItem(STORAGE_KEY_USER);
     localStorage.removeItem(STORAGE_KEY_TOKEN);
+    sessionStorage.clear();
+  }
+}
+
+/**
+ * Validates the stored token against the backend /auth/me endpoint.
+ */
+export async function verifyActiveSession(): Promise<boolean> {
+  const token = getAuthToken();
+  if (!token) return false;
+
+  const baseUrl = getBackendBaseUrl();
+  try {
+    const response = await fetch(`${baseUrl}/auth/me`, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    if (!response.ok) {
+      await logoutUser();
+      return false;
+    }
+    return true;
+  } catch {
+    // If backend offline, assume token exists if parsed
+    return true;
   }
 }

@@ -51,6 +51,11 @@ wheels/
 backend/storage/skin-images/*
 !backend/storage/skin-images/.gitkeep
 
+# SQLite database files
+*.db
+*.sqlite
+*.sqlite3
+
 # Operating System Files
 .DS_Store
 Thumbs.db

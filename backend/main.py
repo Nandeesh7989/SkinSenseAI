@@ -11,6 +11,32 @@ import uuid
 import os
 import re
 from pathlib import Path
+from sqlalchemy.orm import Session
+
+from db.database import init_db, get_db, SessionLocal
+from db.models import (
+    UserModel,
+    UserProfileModel,
+    SkinQuestionnaireModel,
+    SkinAnalysisModel,
+    IngredientModel,
+    ProductModel,
+    SkincareRoutineModel,
+    RoutineTrackingModel,
+    SkinProgressModel,
+    AIInsightModel,
+    ConversationModel,
+    ChatMessageModel,
+)
+from db.auth import (
+    hash_password,
+    verify_password,
+    create_access_token,
+    decode_access_token,
+    get_current_user,
+    get_optional_current_user,
+)
+from db.seed import run_seed
 
 from schemas import (
     UserRegisterRequest,
@@ -239,6 +265,32 @@ def sanitize_filename(filename: str) -> str:
     return re.sub(r"[^\w\.\-]", "_", filename)
 
 
+def get_effective_user_id(requested_user_id: Optional[str], current_user: Optional[UserModel]) -> str:
+    """
+    Enforces user data isolation:
+    - If user is authenticated: MUST only access their own data. If requested_user_id differs from current_user.id (and not 'me' / 'current'), raises 403 Forbidden.
+    - If user is unauthenticated (guest demo mode): allows fallback to requested_user_id or 'demo_user'.
+    """
+    if current_user:
+        if requested_user_id and requested_user_id not in [current_user.id, "me", "current", "demo_user"]:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied: You can only access your own SkinSense AI data.",
+            )
+        return current_user.id
+    return sanitize_filename(requested_user_id or "demo_user")
+
+
+@app.on_event("startup")
+def on_startup():
+    """Initializes SQLite schema and seeds initial test users, ingredients, and products."""
+    init_db()
+    try:
+        run_seed()
+    except Exception as e:
+        print(f"[Startup] Database seed note: {e}")
+
+
 @app.get("/")
 def root():
     return {
@@ -294,79 +346,192 @@ def health_check():
 # ==============================================================================
 
 @app.post("/api/v1/auth/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-def register(request: UserRegisterRequest):
-    email = request.email.lower()
-    if email in USERS_DB:
+def register(request: UserRegisterRequest, db: Session = Depends(get_db)):
+    email = request.email.lower().strip()
+    existing_user = db.query(UserModel).filter(UserModel.email == email).first()
+    if existing_user:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="An account with this email address already exists.",
         )
     
     user_id = str(uuid.uuid4())
-    user_data = {
-        "id": user_id,
-        "name": request.full_name,
-        "email": email,
-        "created_at": datetime.utcnow(),
+    hashed_pwd = hash_password(request.password)
+    user_obj = UserModel(
+        id=user_id,
+        name=request.full_name.strip(),
+        email=email,
+        password_hash=hashed_pwd,
+        role="user",
+        is_active=True,
+        created_at=datetime.utcnow(),
+    )
+    db.add(user_obj)
+    db.commit()
+    db.refresh(user_obj)
+    
+    access_token = create_access_token({"sub": user_obj.id, "email": user_obj.email, "name": user_obj.name})
+    user_dict = {
+        "id": user_obj.id,
+        "name": user_obj.name,
+        "email": user_obj.email,
+        "created_at": user_obj.created_at,
     }
-    USERS_DB[email] = user_data
+    USERS_DB[email] = user_dict
     
     return {
-        "access_token": f"jwt_mock_token_{user_id}",
+        "access_token": access_token,
         "token_type": "bearer",
-        "user": user_data,
+        "user": user_dict,
     }
 
 
 @app.post("/api/v1/auth/login", response_model=TokenResponse)
-def login(request: UserLoginRequest):
-    email = request.email.lower()
-    user = USERS_DB.get(email)
+def login(request: UserLoginRequest, db: Session = Depends(get_db)):
+    email = request.email.lower().strip()
+    user = db.query(UserModel).filter(UserModel.email == email).first()
     
+    # Secure check: User must exist in SQLite database
     if not user:
-        user = {
-            "id": str(uuid.uuid4()),
-            "name": email.split("@")[0].title(),
-            "email": email,
-            "created_at": datetime.utcnow(),
-        }
-        USERS_DB[email] = user
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password.",
+        )
+    
+    # Secure check: Verify password against stored bcrypt hash
+    if not verify_password(request.password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password.",
+        )
         
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account is inactive. Please contact support.",
+        )
+        
+    access_token = create_access_token({"sub": user.id, "email": user.email, "name": user.name})
+    user_dict = {
+        "id": user.id,
+        "name": user.name,
+        "email": user.email,
+        "created_at": user.created_at,
+    }
+    USERS_DB[email] = user_dict
+    
     return {
-        "access_token": f"jwt_mock_token_{user['id']}",
+        "access_token": access_token,
         "token_type": "bearer",
-        "user": user,
+        "user": user_dict,
+    }
+
+
+@app.get("/api/v1/auth/me", response_model=UserResponse)
+def get_me(current_user: UserModel = Depends(get_current_user)):
+    """Protected endpoint returning the currently authenticated user's profile."""
+    return {
+        "id": current_user.id,
+        "name": current_user.name,
+        "email": current_user.email,
+        "created_at": current_user.created_at,
     }
 
 
 @app.post("/api/v1/profiles", response_model=ProfileResponse, status_code=status.HTTP_201_CREATED)
-def create_profile(request: ProfileCreateRequest):
-    profile_id = str(uuid.uuid4())
-    profile_data = {
-        "id": profile_id,
-        "user_id": request.user_id or str(uuid.uuid4()),
-        "age_range": request.age_range,
-        "gender": request.gender,
-        "skin_type": request.skin_type,
-        "sensitivity": request.sensitivity,
-        "current_routine": request.current_routine,
-        "preferences": request.preferences.model_dump(),
-        "concerns": request.concerns,
-        "created_at": datetime.utcnow(),
-        "updated_at": datetime.utcnow(),
-    }
-    PROFILES_DB[profile_id] = profile_data
+def create_profile(
+    request: ProfileCreateRequest,
+    db: Session = Depends(get_db),
+    current_user: Optional[UserModel] = Depends(get_optional_current_user),
+):
+    target_user_id = current_user.id if current_user else (request.user_id or str(uuid.uuid4()))
+    
+    # Ensure user exists in users table to satisfy foreign key constraint
+    user_record = db.query(UserModel).filter(UserModel.id == target_user_id).first()
+    if not user_record:
+        guest_user = UserModel(
+            id=target_user_id,
+            name="SkinSense Guest",
+            email=f"guest_{target_user_id[:8]}@skinsense.local",
+            password_hash=hash_password(str(uuid.uuid4())),
+            role="guest",
+            is_active=True,
+            created_at=datetime.utcnow(),
+        )
+        db.add(guest_user)
+        db.commit()
+    
+    existing_prof = db.query(UserProfileModel).filter(UserProfileModel.user_id == target_user_id).first()
+    if existing_prof:
+        existing_prof.age_range = request.age_range
+        existing_prof.gender = request.gender
+        existing_prof.skin_type = request.skin_type
+        existing_prof.sensitivity = request.sensitivity
+        existing_prof.current_routine = request.current_routine
+        existing_prof.preferences = request.preferences.model_dump()
+        existing_prof.concerns = request.concerns
+        existing_prof.custom_concern_text = request.custom_concern_text
+        existing_prof.updated_at = datetime.utcnow()
+        db.commit()
+        db.refresh(existing_prof)
+        profile_data = existing_prof.to_dict()
+    else:
+        profile_id = str(uuid.uuid4())
+        new_prof = UserProfileModel(
+            id=profile_id,
+            user_id=target_user_id,
+            age_range=request.age_range,
+            gender=request.gender,
+            skin_type=request.skin_type,
+            sensitivity=request.sensitivity,
+            current_routine=request.current_routine,
+            preferences=request.preferences.model_dump(),
+            concerns=request.concerns,
+            custom_concern_text=request.custom_concern_text,
+            created_at=datetime.utcnow(),
+        )
+        db.add(new_prof)
+        db.commit()
+        db.refresh(new_prof)
+        profile_data = new_prof.to_dict()
+        
+    PROFILES_DB[profile_data["id"]] = profile_data
+    PROFILES_DB[target_user_id] = profile_data
     return profile_data
 
 
 @app.get("/api/v1/profiles/{profile_id}", response_model=ProfileResponse)
-def get_profile(profile_id: str):
-    if profile_id not in PROFILES_DB:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Profile not found",
-        )
-    return PROFILES_DB[profile_id]
+def get_profile(
+    profile_id: str,
+    db: Session = Depends(get_db),
+    current_user: Optional[UserModel] = Depends(get_optional_current_user),
+):
+    # Enforce data isolation if authenticated
+    if current_user and profile_id not in [current_user.id, "me"]:
+        db_prof = db.query(UserProfileModel).filter(
+            (UserProfileModel.id == profile_id) | (UserProfileModel.user_id == profile_id)
+        ).first()
+        if db_prof and db_prof.user_id != current_user.id and current_user.role != "admin":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied: You can only view your own skin profile.",
+            )
+
+    target_id = current_user.id if (profile_id == "me" and current_user) else profile_id
+    prof = db.query(UserProfileModel).filter(
+        (UserProfileModel.id == target_id) | (UserProfileModel.user_id == target_id)
+    ).first()
+    
+    if prof:
+        return prof.to_dict()
+        
+    if profile_id in PROFILES_DB:
+        return PROFILES_DB[profile_id]
+        
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail="Profile not found",
+    )
 
 
 # ==============================================================================
@@ -568,9 +733,12 @@ async def upload_skin_image(
 
 @app.get("/api/images/user/{user_id}")
 @app.get("/api/v1/images/user/{user_id}")
-def get_user_images(user_id: str):
-    """Returns all skin images uploaded by a specific user for image history."""
-    safe_user_id = sanitize_filename(user_id)
+def get_user_images(
+    user_id: str,
+    current_user: Optional[UserModel] = Depends(get_optional_current_user),
+):
+    """Returns all skin images uploaded by a specific user with isolation check."""
+    safe_user_id = get_effective_user_id(user_id, current_user)
     user_records = [
         {
             "id": r["id"],
@@ -745,9 +913,12 @@ def get_analysis_details(analysis_id: str):
 
 @app.get("/api/analysis/user/{user_id}")
 @app.get("/api/v1/analysis/user/{user_id}")
-def get_user_analysis_history(user_id: str):
-    """Returns analysis history records for a specific user."""
-    safe_user_id = sanitize_filename(user_id)
+def get_user_analysis_history(
+    user_id: str,
+    current_user: Optional[UserModel] = Depends(get_optional_current_user),
+):
+    """Returns analysis history records for a specific user with isolation check."""
+    safe_user_id = get_effective_user_id(user_id, current_user)
     user_records = get_user_analyses(safe_user_id)
     return {
         "analyses": user_records,
@@ -1245,9 +1416,12 @@ def get_routine_endpoint(routine_id: str):
 
 @app.get("/api/routine/user/{user_id}")
 @app.get("/api/v1/routine/user/{user_id}")
-def get_user_routines_endpoint(user_id: str):
-    """Retrieves all past and current routines for a given user."""
-    safe_user_id = sanitize_filename(user_id)
+def get_user_routines_endpoint(
+    user_id: str,
+    current_user: Optional[UserModel] = Depends(get_optional_current_user),
+):
+    """Retrieves all past and current routines for a given user with isolation check."""
+    safe_user_id = get_effective_user_id(user_id, current_user)
     routines = get_user_routines(safe_user_id)
     return {
         "user_id": safe_user_id,
@@ -1827,17 +2001,23 @@ def build_skin_twin_endpoint(
 
 @app.get("/api/skin-twin", response_model=SkinDigitalTwinResponse)
 @app.get("/api/v1/skin-twin", response_model=SkinDigitalTwinResponse)
-def get_skin_twin_endpoint(user_id: str = "demo_user"):
-    """Retrieves current Personal Skin Digital Twin state."""
-    safe_user_id = sanitize_filename(user_id)
+def get_skin_twin_endpoint(
+    user_id: str = "demo_user",
+    current_user: Optional[UserModel] = Depends(get_optional_current_user),
+):
+    """Retrieves current Personal Skin Digital Twin state with user data isolation."""
+    safe_user_id = get_effective_user_id(user_id, current_user)
     return get_current_state(user_id=safe_user_id, profiles_db=PROFILES_DB)
 
 
 @app.get("/api/skin-twin/history", response_model=TwinHistoryResponse)
 @app.get("/api/v1/skin-twin/history", response_model=TwinHistoryResponse)
-def get_skin_twin_history_endpoint(user_id: str = "demo_user"):
+def get_skin_twin_history_endpoint(
+    user_id: str = "demo_user",
+    current_user: Optional[UserModel] = Depends(get_optional_current_user),
+):
     """Retrieves historical versioned snapshots of the Skin Digital Twin."""
-    safe_user_id = sanitize_filename(user_id)
+    safe_user_id = get_effective_user_id(user_id, current_user)
     # Ensure twin exists
     get_current_state(safe_user_id, profiles_db=PROFILES_DB)
     snapshots = get_historical_snapshots(safe_user_id)
@@ -1850,9 +2030,12 @@ def get_skin_twin_history_endpoint(user_id: str = "demo_user"):
 
 @app.get("/api/skin-twin/timeline", response_model=TwinTimelineResponse)
 @app.get("/api/v1/skin-twin/timeline", response_model=TwinTimelineResponse)
-def get_skin_twin_timeline_endpoint(user_id: str = "demo_user"):
+def get_skin_twin_timeline_endpoint(
+    user_id: str = "demo_user",
+    current_user: Optional[UserModel] = Depends(get_optional_current_user),
+):
     """Retrieves chronological events forming the user's complete Skin Journey Timeline."""
-    safe_user_id = sanitize_filename(user_id)
+    safe_user_id = get_effective_user_id(user_id, current_user)
     events = get_skin_journey_timeline(safe_user_id, profiles_db=PROFILES_DB)
     return {
         "user_id": safe_user_id,
@@ -1938,12 +2121,14 @@ def trigger_phase11_preview():
 def assistant_chat_endpoint(
     request: ChatRequest,
     user_id: str = "demo_user",
+    current_user: Optional[UserModel] = Depends(get_optional_current_user),
 ):
     """
     Main conversational endpoint for SkinSense AI Assistant.
-    Evaluates safety, detects intent, queries tool registry, and returns grounded responses.
+    Evaluates safety, detects intent, queries tool registry, and returns grounded responses with user isolation.
     """
-    effective_user_id = sanitize_filename(request.user_id if request.user_id else user_id)
+    raw_user_id = request.user_id if request.user_id else user_id
+    effective_user_id = get_effective_user_id(raw_user_id, current_user)
     return process_chat_message(
         user_id=effective_user_id,
         user_message=request.message,
@@ -1955,9 +2140,12 @@ def assistant_chat_endpoint(
 
 @app.get("/api/assistant/conversations", response_model=ConversationListResponse)
 @app.get("/api/v1/assistant/conversations", response_model=ConversationListResponse)
-def get_conversations_endpoint(user_id: str = "demo_user"):
-    """Retrieves all chat conversations belonging to the user."""
-    safe_user_id = sanitize_filename(user_id)
+def get_conversations_endpoint(
+    user_id: str = "demo_user",
+    current_user: Optional[UserModel] = Depends(get_optional_current_user),
+):
+    """Retrieves all chat conversations belonging to the authenticated user."""
+    safe_user_id = get_effective_user_id(user_id, current_user)
     convs = get_user_conversations(safe_user_id)
     return {
         "user_id": safe_user_id,
@@ -1970,9 +2158,11 @@ def get_conversations_endpoint(user_id: str = "demo_user"):
 def create_conversation_endpoint(
     request: Optional[CreateConversationRequest] = None,
     user_id: str = "demo_user",
+    current_user: Optional[UserModel] = Depends(get_optional_current_user),
 ):
     """Creates a new assistant conversation thread."""
-    effective_user_id = sanitize_filename((request.user_id if request and request.user_id else user_id))
+    raw_user_id = (request.user_id if request and request.user_id else user_id)
+    effective_user_id = get_effective_user_id(raw_user_id, current_user)
     title = request.title if request and request.title else "New Conversation"
     return create_conversation(user_id=effective_user_id, title=title)
 
