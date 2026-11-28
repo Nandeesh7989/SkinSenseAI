@@ -52,7 +52,19 @@ export const Footer: React.FC = () => {
                 </Link>
               </li>
               <li>
-                <span className="text-slate-400">Phase 2: Derm Computer Vision (Next)</span>
+                <Link href="/skin-analysis" className="hover:text-teal-600 transition-colors">
+                  Skin Image Analysis
+                </Link>
+              </li>
+              <li>
+                <Link href="/dashboard/skin-twin" className="hover:text-teal-600 transition-colors">
+                  Skin Digital Twin
+                </Link>
+              </li>
+              <li>
+                <Link href="/dashboard/assistant" className="hover:text-teal-600 transition-colors">
+                  AI Skincare Assistant
+                </Link>
               </li>
             </ul>
           </div>

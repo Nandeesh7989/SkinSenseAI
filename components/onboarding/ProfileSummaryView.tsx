@@ -109,7 +109,7 @@ export const ProfileSummaryView: React.FC = () => {
             YOUR CLINICAL SKIN PROFILE
           </h1>
           <p className="text-sm text-teal-100 max-w-xl leading-relaxed">
-            Baseline dermatological mapping generated for <strong className="text-white">{userName}</strong>. This profile calibrates AI analysis, ingredient exclusion lists, and Phase 2 computer vision scanning.
+            Baseline dermatological mapping generated for <strong className="text-white">{userName}</strong>. This profile calibrates AI analysis, ingredient exclusion lists, and computer vision facial scanning.
           </p>
         </div>
       </div>
@@ -233,9 +233,9 @@ export const ProfileSummaryView: React.FC = () => {
               <div className="w-10 h-10 rounded-xl bg-teal-600 text-white flex items-center justify-center shadow-xs">
                 <Camera className="w-5 h-5" />
               </div>
-              <h3 className="font-bold text-base text-navy-900">Phase 2 AI Readiness</h3>
+              <h3 className="font-bold text-base text-navy-900">AI Skin Image Analysis</h3>
               <p className="text-xs text-slate-600 leading-relaxed">
-                Your questionnaire profile is locked and ready. In <strong>Phase 2</strong>, you will upload high-resolution facial images for computer vision skin layer zoning.
+                Your questionnaire profile is locked and ready. You can now use your camera or upload a clear facial scan for OpenCV preprocessing and AI skin analysis.
               </p>
             </div>
 
@@ -250,7 +250,7 @@ export const ProfileSummaryView: React.FC = () => {
               </div>
               <div className="flex items-center justify-between">
                 <span>Next Module</span>
-                <span className="font-semibold text-teal-700">OpenCV Preprocessing</span>
+                <span className="font-semibold text-teal-700">WebRTC Camera & OpenCV</span>
               </div>
             </div>
 

@@ -60,10 +60,18 @@ export const SkinAnalysisContainer: React.FC = () => {
 
   // 1. Initial Load & Auth Check
   useEffect(() => {
-    const user = getCurrentUser();
+    let user = getCurrentUser();
     if (!user) {
-      router.push("/login");
-      return;
+      const guestUser: User = {
+        id: "usr_guest_" + Math.random().toString(36).substring(2, 8),
+        name: "SkinSense Explorer",
+        email: "guest@skinsense.ai",
+        createdAt: new Date().toISOString(),
+      };
+      if (typeof window !== "undefined") {
+        localStorage.setItem("skinsense_user", JSON.stringify(guestUser));
+      }
+      user = guestUser;
     }
     setCurrentUser(user);
     loadHistory(user.id);
