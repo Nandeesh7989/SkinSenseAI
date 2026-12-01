@@ -120,14 +120,21 @@ def _model_row_to_dict(row: SkinAnalysisModel) -> Dict[str, Any]:
         "status": "completed" if row.analysis_status != "INVALID_IMAGE" else "insufficient_quality",
         "analysis_status": row.analysis_status,
         "analysis_method": row.analysis_method,
+        "model_status": getattr(row, "model_status", None) or ("available" if row.analysis_method == "ML_MODEL" else "unavailable"),
+        "model_version": row.model_version or CV_PIPELINE_VERSION,
         "analysis_version": row.model_version or CV_PIPELINE_VERSION,
+        "face_detected": bool((row.image_quality or {}).get("face_detected", row.analysis_status != "INVALID_IMAGE")),
+        "skin_mask_valid": bool(getattr(row, "skin_mask_valid", row.analysis_status != "INVALID_IMAGE")),
+        "skin_coverage": float(getattr(row, "skin_coverage", 0.0) or 0.0),
+        "gradcam_status": getattr(row, "gradcam_status", None) or ("generated" if row.analysis_status != "INVALID_IMAGE" else "unavailable"),
+        "fallback_code": getattr(row, "fallback_code", None),
         "fallback_reason": row.fallback_reason,
         "model_info": {
             "name": row.model_name or "OpenCV-Regional-CV-v2",
             "version": row.model_version or CV_PIPELINE_VERSION,
             "architecture": metrics.get("architecture", "OpenCV-Regional-CV"),
             "model_available": row.analysis_method == "ML_MODEL",
-            "model_status": "available" if row.analysis_method == "ML_MODEL" else "unavailable",
+            "model_status": getattr(row, "model_status", None) or ("available" if row.analysis_method == "ML_MODEL" else "unavailable"),
             "is_demo_mode": row.analysis_method != "ML_MODEL",
             "analysis_method": row.analysis_method,
             "status_label": (
@@ -141,6 +148,8 @@ def _model_row_to_dict(row: SkinAnalysisModel) -> Dict[str, Any]:
         "image_quality": row.image_quality,
         "feature_availability": metrics.get("feature_availability", {}),
         "skin_type_result": skin_type_obj,
+        "skin_type": skin_type_obj,
+        "skin_type_confidence": row.skin_type_confidence,
         "scores": scores,
         "characteristic_details": details,
         "strong_findings": strong,
@@ -149,8 +158,10 @@ def _model_row_to_dict(row: SkinAnalysisModel) -> Dict[str, Any]:
         "summary": row.recommendations_summary or "",
         "overall_confidence": row.overall_confidence,
         "explainability": metrics.get("explainability", {}),
+        "gradcam": metrics.get("gradcam", {}),
         "questionnaire_context": metrics.get("questionnaire_context", {}),
         "user_feedback": row.feedback,
+        "timestamp": row.created_at.isoformat() if row.created_at else datetime.utcnow().isoformat(),
         "created_at": row.created_at.isoformat() if row.created_at else datetime.utcnow().isoformat(),
         "updated_at": row.created_at.isoformat() if row.created_at else datetime.utcnow().isoformat(),
     }
@@ -182,6 +193,7 @@ def _persist_analysis_to_sqlite(record: Dict[str, Any]) -> None:
             "skin_type_result": record.get("skin_type_result", {}),
             "skin_type_evidence": record.get("skin_type_result", {}).get("evidence", ""),
             "explainability": record.get("explainability", {}),
+            "gradcam": record.get("gradcam", {}),
             "questionnaire_context": record.get("questionnaire_context", {}),
         }
         row.recommendations_summary = record.get("summary", "")
@@ -196,6 +208,11 @@ def _persist_analysis_to_sqlite(record: Dict[str, Any]) -> None:
         row.analysis_method = record.get("analysis_method", "CV_BASELINE")
         row.model_name = record.get("model_info", {}).get("name", "OpenCV-Regional-CV-v2")
         row.model_version = record.get("analysis_version", CV_PIPELINE_VERSION)
+        row.model_status = record.get("model_status", "unavailable")
+        row.skin_mask_valid = bool(record.get("skin_mask_valid", False))
+        row.skin_coverage = float(record.get("skin_coverage") or 0.0)
+        row.gradcam_status = record.get("gradcam_status", "unavailable")
+        row.fallback_code = record.get("fallback_code")
         row.fallback_reason = record.get("fallback_reason")
         if record.get("user_feedback") is not None:
             row.feedback = record["user_feedback"]
@@ -248,16 +265,21 @@ def perform_skin_analysis(
     image_record: Dict[str, Any],
     user_id: str,
     questionnaire_data: Optional[Dict[str, Any]] = None,
+    include_debug: bool = False,
 ) -> Dict[str, Any]:
     """
-    Executes complete cv_v2 AI Skin Analysis pipeline, updates image metadata,
+    Executes complete skin-masked AI Skin Analysis pipeline, updates image metadata,
     persists structured record to SQLite, and returns transparent status & evidence.
     """
     analysis_id = str(uuid.uuid4())
     image_id = image_record.get("id")
 
     img_bgr = _load_bgr_image(image_record)
-    cv_res = skin_model_service.analyze_image(img_bgr, questionnaire_data=questionnaire_data)
+    cv_res = skin_model_service.analyze_image(
+        img_bgr,
+        questionnaire_data=questionnaire_data,
+        include_debug=include_debug,
+    )
     model_info = skin_model_service.get_model_info()
     model_info["analysis_method"] = cv_res.get("analysis_method", model_info["analysis_method"])
     model_info["model_status"] = cv_res.get("model_status", model_info["model_status"])
@@ -268,16 +290,20 @@ def perform_skin_analysis(
     strong_details = [c for c in concerns if c.get("is_strong_finding")]
 
     feature_explanations = build_feature_explanations(cv_res)
-    overlay_url = cv_res.get("overlay_data_url")
+    gradcam_data = cv_res.get("gradcam") or {}
+    overlay_url = gradcam_data.get("heatmap_data_url") or cv_res.get("overlay_data_url")
+    gradcam_status = cv_res.get("gradcam_status", gradcam_data.get("gradcam_status", "unavailable"))
 
     explainability = {
-        "method": "Regional-CV-Mask" if cv_res["analysis_method"] == "CV_BASELINE" else "Grad-CAM",
+        "method": gradcam_data.get("method") or ("Masked-Skin Grad-CAM" if cv_res["analysis_method"] == "CV_BASELINE" else "Grad-CAM"),
+        "gradcam_status": gradcam_status,
         "heatmap_data_url": overlay_url,
-        "label": "Visual Signal & Region Overlay",
+        "outside_mask_max_activation": gradcam_data.get("outside_mask_max_activation", 0.0),
+        "label": "Masked Skin Attention Visualization",
         "feature_explanations": feature_explanations,
         "disclaimer": (
-            "Visual Signal Overlay highlights actual skin pixels contributing to detected redness, "
-            "pigmentation, and oiliness cues. This is an AI-assisted visual estimation, not a medical diagnosis."
+            "Skin-Masked Attention Visualization highlights ONLY valid facial skin pixels (hair, eyes, eyebrows, lips, "
+            "neck, shirt, and background are excluded). This is an AI-assisted visual estimation, not a medical diagnosis."
         ),
     }
 
@@ -302,6 +328,7 @@ def perform_skin_analysis(
 
     valid_confs = [c["confidence"] for c in concerns if c.get("confidence") is not None]
     overall_conf = int(round(np.mean(valid_confs))) if valid_confs else 0
+    skin_type_res = cv_res.get("skin_type_result", {})
 
     now = datetime.utcnow().isoformat()
     record = {
@@ -313,14 +340,25 @@ def perform_skin_analysis(
         "status": "completed" if cv_res["analysis_status"] != "INVALID_IMAGE" else "insufficient_quality",
         "analysis_status": cv_res["analysis_status"],
         "analysis_method": cv_res["analysis_method"],
+        "model_status": cv_res.get("model_status", model_info["model_status"]),
+        "model_version": cv_res.get("analysis_version", CV_PIPELINE_VERSION),
         "analysis_version": cv_res.get("analysis_version", CV_PIPELINE_VERSION),
+        "face_detected": bool(cv_res.get("face_detected", False)),
+        "skin_mask_valid": bool(cv_res.get("skin_mask_valid", False)),
+        "skin_coverage": float(cv_res.get("skin_coverage", cv_res.get("skin_coverage_ratio", 0.0))),
+        "gradcam_status": gradcam_status,
+        "gradcam": gradcam_data,
+        "fallback_code": cv_res.get("fallback_code"),
         "fallback_reason": cv_res.get("fallback_reason"),
         "model_info": model_info,
         "image_quality": cv_res.get("image_quality", {}),
         "feature_availability": cv_res.get("feature_availability", {}),
-        "skin_type_result": cv_res.get("skin_type_result", {}),
+        "skin_type_result": skin_type_res,
+        "skin_type": skin_type_res,
+        "skin_type_confidence": skin_type_res.get("confidence"),
         "scores": scores,
         "characteristic_details": concerns,
+        "concerns": concerns,
         "strong_findings": strong_details,
         "regional_analysis": cv_res.get("regional_analysis", {}),
         "raw_features": cv_res.get("raw_features", {}),
@@ -329,6 +367,8 @@ def perform_skin_analysis(
         "explainability": explainability,
         "questionnaire_context": questionnaire_correlation,
         "user_feedback": None,
+        "debug_visuals": cv_res.get("debug_visuals") if include_debug else None,
+        "timestamp": now,
         "created_at": now,
         "updated_at": now,
     }

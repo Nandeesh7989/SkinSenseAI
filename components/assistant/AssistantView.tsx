@@ -379,13 +379,13 @@ export const AssistantView: React.FC = () => {
 
             <div className="flex items-center gap-2">
               <Link href="/dashboard/skin-twin">
-                <Button variant="outline" size="sm" className="h-8 text-xs border-slate-700 gap-1.5 text-slate-300 hover:text-white">
+                <Button variant="outline" size="sm" className="h-8 text-xs border-slate-700 bg-slate-800/60 gap-1.5 text-slate-200 hover:bg-slate-800 hover:text-white">
                   <Compass className="w-3.5 h-3.5 text-teal-400" />
                   Skin Twin
                 </Button>
               </Link>
               <Link href="/dashboard/routine">
-                <Button variant="outline" size="sm" className="h-8 text-xs border-slate-700 gap-1.5 text-slate-300 hover:text-white">
+                <Button variant="outline" size="sm" className="h-8 text-xs border-slate-700 bg-slate-800/60 gap-1.5 text-slate-200 hover:bg-slate-800 hover:text-white">
                   <Layers className="w-3.5 h-3.5 text-indigo-400" />
                   My Routine
                 </Button>

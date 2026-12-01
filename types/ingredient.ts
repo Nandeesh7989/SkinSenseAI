@@ -22,6 +22,8 @@ export interface IngredientConflictNotice {
   title: string;
   involved_ingredients: string[];
   severity: "caution" | "moderate" | "informational";
+  why_it_matters?: string;
+  how_to_use_safely?: string[];
   guidance: string;
 }
 

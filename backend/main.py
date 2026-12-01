@@ -876,17 +876,36 @@ def start_ai_analysis(request: StartAnalysisRequest):
         user_profile = request.questionnaire_baseline
 
     try:
+        is_prod = os.getenv("SKINSENSE_ENV", os.getenv("ENVIRONMENT", "development")).lower() == "production"
+        include_debug = bool(getattr(request, "debug", False)) and not is_prod
         record = perform_skin_analysis(
             image_record=image_record,
             user_id=request.user_id or image_record.get("user_id", "demo_user"),
             questionnaire_data=user_profile,
+            include_debug=include_debug,
         )
         return {
             "analysis_id": record["id"],
             "status": record["status"],
             "analysis_status": record.get("analysis_status"),
             "analysis_method": record.get("analysis_method"),
+            "model_status": record.get("model_status"),
+            "model_version": record.get("model_version"),
             "analysis_version": record.get("analysis_version"),
+            "image_quality": record.get("image_quality"),
+            "face_detected": record.get("face_detected"),
+            "skin_mask_valid": record.get("skin_mask_valid"),
+            "skin_coverage": record.get("skin_coverage"),
+            "skin_type": record.get("skin_type"),
+            "skin_type_confidence": record.get("skin_type_confidence"),
+            "concerns": record.get("concerns"),
+            "regional_analysis": record.get("regional_analysis"),
+            "gradcam": record.get("gradcam"),
+            "gradcam_status": record.get("gradcam_status"),
+            "fallback_code": record.get("fallback_code"),
+            "fallback_reason": record.get("fallback_reason"),
+            "timestamp": record.get("timestamp"),
+            "debug_visuals": record.get("debug_visuals"),
             "results": record["scores"],
             "record": record,
         }

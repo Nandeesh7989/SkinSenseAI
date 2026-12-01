@@ -405,10 +405,16 @@ function matchIngredientsLocally(
     conflicts: [
       {
         type: "multiple_exfoliants",
-        title: "Multiple Exfoliating Acids Detected",
+        title: "Salicylic Acid (BHA) + Glycolic Acid",
         involved_ingredients: ["Salicylic Acid (BHA)", "Glycolic Acid"],
         severity: "moderate",
-        guidance: "Do NOT apply Salicylic Acid and Glycolic Acid in the same evening session. Alternate evenings to protect barrier comfort.",
+        why_it_matters: "Using both together may cause dryness, redness, or irritation.",
+        how_to_use_safely: [
+          "Use them on alternate nights.",
+          "Apply moisturizer after treatment.",
+          "Stop or reduce use if irritation occurs.",
+        ],
+        guidance: "Using both together may cause dryness, redness, or irritation. Use them on alternate nights and apply moisturizer afterward.",
       },
     ],
     future_product_payload: {

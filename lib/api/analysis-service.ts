@@ -45,7 +45,8 @@ function getAuthHeaders(): Record<string, string> {
 export async function startSkinAnalysis(
   imageId: string,
   userId: string,
-  profile?: UserProfile | null
+  profile?: UserProfile | null,
+  debug?: boolean
 ): Promise<SkinAnalysisRecord> {
   const safeUserId = userId || "demo_user";
 
@@ -64,6 +65,7 @@ export async function startSkinAnalysis(
       body: JSON.stringify({
         image_id: imageId,
         user_id: safeUserId,
+        debug: Boolean(debug),
         questionnaire_baseline: profile
           ? {
               skin_type: profile.skinType,
@@ -285,8 +287,15 @@ function formatServerRecord(r: any): SkinAnalysisRecord {
     status: r.status || "completed",
     analysisStatus: r.analysis_status || "PARTIAL",
     analysisMethod: r.analysis_method || "CV_BASELINE",
-    analysisVersion: r.analysis_version || "cv_v2",
+    analysisVersion: r.analysis_version || "cv_v3_masked",
+    modelStatus: r.model_status || r.model_info?.model_status || "unavailable",
+    faceDetected: r.face_detected ?? (r.image_quality?.face_detected ?? r.analysis_status !== "INVALID_IMAGE"),
+    skinMaskValid: r.skin_mask_valid ?? (r.analysis_status !== "INVALID_IMAGE"),
+    skinCoverage: r.skin_coverage ?? r.skin_coverage_ratio,
+    gradcamStatus: r.gradcam_status || r.gradcam?.gradcam_status || r.explainability?.gradcam_status || "unavailable",
+    fallbackCode: r.fallback_code || null,
     fallbackReason: r.fallback_reason || null,
+    debugVisuals: r.debug_visuals || null,
     modelInfo: {
       name: r.model_info?.name || "OpenCV-Regional-CV-v2",
       version: r.model_info?.version || "cv_v2",

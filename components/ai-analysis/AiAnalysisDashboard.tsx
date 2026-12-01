@@ -60,8 +60,11 @@ export const AiAnalysisDashboard: React.FC = () => {
   const [currentAnalysis, setCurrentAnalysis] = useState<SkinAnalysisRecord | null>(null);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
 
-  // Heatmap View Mode
+  // Heatmap View Mode & Developer Debug Mode (disabled for normal users)
   const [showHeatmap, setShowHeatmap] = useState<boolean>(true);
+  const queryDebug = searchParams.get("debug") === "1";
+  const isDevEnvironment = process.env.NODE_ENV !== "production";
+  const [debugMode, setDebugMode] = useState<boolean>(queryDebug);
 
   // User Feedback Loop State
   const [showFeedbackForm, setShowFeedbackForm] = useState<boolean>(false);
@@ -130,26 +133,26 @@ export const AiAnalysisDashboard: React.FC = () => {
     setErrorNotice(null);
 
     try {
-      // Stage 1: Preparing image
-      setAnalysisStage("Preparing image tensor (512x512)...");
+      // Stage 1: Face detection & quality validation
+      setAnalysisStage("Detecting face boundaries & validating image quality...");
+      await new Promise((r) => setTimeout(r, 350));
+
+      // Stage 2: Landmark & skin mask extraction
+      setAnalysisStage("Segmenting facial skin & excluding hair/eyes/lips/neck/background...");
+      await new Promise((r) => setTimeout(r, 400));
+
+      // Stage 3: Skin-only feature extraction & regional scoring
+      setAnalysisStage("Extracting regional skin features across 5 facial zones...");
       await new Promise((r) => setTimeout(r, 450));
 
-      // Stage 2: Extracting visual features
-      setAnalysisStage("Extracting visual features via EfficientNet backbone...");
-      await new Promise((r) => setTimeout(r, 550));
-
-      // Stage 3: Analyzing skin characteristics
-      setAnalysisStage("Analyzing cutaneous characteristics and tone patterns...");
-      await new Promise((r) => setTimeout(r, 600));
-
-      // Stage 4: Calculating confidence
-      setAnalysisStage("Calculating model confidence scores and attention maps...");
-      await new Promise((r) => setTimeout(r, 500));
+      // Stage 4: Masked Grad-CAM
+      setAnalysisStage("Generating skin-masked Grad-CAM attention overlay...");
+      await new Promise((r) => setTimeout(r, 350));
 
       // Stage 5: Generating analysis
-      setAnalysisStage("Generating clinical summary and cross-referencing questionnaire...");
+      setAnalysisStage("Finalizing clinical summary and cross-referencing questionnaire...");
 
-      const record = await startSkinAnalysis(selectedImage.id, user.id, profile);
+      const record = await startSkinAnalysis(selectedImage.id, user.id, profile, debugMode);
       setCurrentAnalysis(record);
       await loadHistory(user.id);
     } catch (err: any) {
@@ -319,7 +322,18 @@ export const AiAnalysisDashboard: React.FC = () => {
               )}
 
               {/* Primary Action Button: "Analyze My Skin" */}
-              <div className="pt-2">
+              <div className="pt-2 space-y-2.5">
+                {(isDevEnvironment || queryDebug) && (
+                  <label className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-700 cursor-pointer">
+                    <span className="font-medium">Developer CV Debug Stages (Mask &amp; Grad-CAM)</span>
+                    <input
+                      type="checkbox"
+                      checked={debugMode}
+                      onChange={(e) => setDebugMode(e.target.checked)}
+                      className="rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+                    />
+                  </label>
+                )}
                 <Button
                   variant="teal"
                   size="lg"
@@ -391,15 +405,23 @@ export const AiAnalysisDashboard: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Feature Availability & Honest Method Status */}
+                {/* Feature Availability & Skin-Mask Validation Status */}
                 {currentAnalysis.featureAvailability && (
                   <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-[11px]">
                     <span className="font-bold text-navy-900 mr-1">Pipeline Modules:</span>
                     {[
-                      ["Face Detection", currentAnalysis.featureAvailability.face_detection],
-                      ["Skin Segmentation", currentAnalysis.featureAvailability.skin_segmentation],
+                      ["Face Detection", currentAnalysis.faceDetected ?? currentAnalysis.featureAvailability.face_detection],
+                      [
+                        `Skin Mask${
+                          typeof currentAnalysis.skinCoverage === "number" && currentAnalysis.skinCoverage > 0
+                            ? ` (${Math.round(currentAnalysis.skinCoverage * 100)}%)`
+                            : ""
+                        }`,
+                        currentAnalysis.skinMaskValid ?? currentAnalysis.featureAvailability.skin_segmentation,
+                      ],
                       ["Regional Analysis", currentAnalysis.featureAvailability.regional_analysis],
-                      ["ML Model", currentAnalysis.featureAvailability.ml_skin_type_model],
+                      ["Masked Grad-CAM", currentAnalysis.gradcamStatus === "generated"],
+                      ["ML Weights", currentAnalysis.featureAvailability.ml_skin_type_model],
                     ].map(([label, ok]) => (
                       <span
                         key={String(label)}
@@ -407,12 +429,31 @@ export const AiAnalysisDashboard: React.FC = () => {
                           "px-2 py-0.5 rounded-md font-semibold border",
                           ok
                             ? "bg-teal-50 text-teal-800 border-teal-200"
-                            : "bg-slate-100 text-slate-500 border-slate-200"
+                            : "bg-slate-100 text-slate-600 border-slate-200"
                         )}
                       >
                         {ok ? "✓" : "✕"} {label}
                       </span>
                     ))}
+                  </div>
+                )}
+
+                {/* Insufficient Quality / Missing Face / Low-Confidence Warnings */}
+                {(currentAnalysis.analysisStatus === "LOW_CONFIDENCE" ||
+                  currentAnalysis.analysisStatus === "MODEL_UNAVAILABLE") && (
+                  <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2.5">
+                    <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-bold block">
+                        {currentAnalysis.analysisStatus === "MODEL_UNAVAILABLE"
+                          ? "ML Model Unavailable — Heuristic CV Estimation"
+                          : "Low Analysis Confidence"}
+                      </span>
+                      <span>
+                        {currentAnalysis.fallbackReason ||
+                          "Confidence is reduced by lighting or smoothing. Consider uploading a sharper, evenly lit front-facing photo."}
+                      </span>
+                    </div>
                   </div>
                 )}
 
@@ -422,7 +463,15 @@ export const AiAnalysisDashboard: React.FC = () => {
                     <div className="flex items-start gap-3">
                       <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
                       <div className="space-y-1">
-                        <h3 className="font-bold text-sm">Insufficient Visual Quality for Reliable Analysis</h3>
+                        <h3 className="font-bold text-sm">
+                          {currentAnalysis.fallbackCode === "NO_FACE"
+                            ? "No Clear Face Detected"
+                            : currentAnalysis.fallbackCode === "MULTIPLE_FACES"
+                            ? "Multiple Faces Detected"
+                            : currentAnalysis.fallbackCode === "INSUFFICIENT_SKIN_REGION"
+                            ? "Insufficient Visible Facial Skin"
+                            : "Insufficient Visual Quality for Reliable Analysis"}
+                        </h3>
                         <p className="text-xs leading-relaxed">
                           {currentAnalysis.summary ||
                             "The image quality is insufficient for reliable analysis. Please upload a clear, front-facing image in natural lighting."}
@@ -703,6 +752,43 @@ export const AiAnalysisDashboard: React.FC = () => {
                     <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                     <span>{currentAnalysis.explainability.disclaimer}</span>
                   </div>
+
+                  {/* Developer-Only Visual Pipeline Debug Panel (disabled for production users) */}
+                  {(isDevEnvironment || queryDebug) && debugMode && currentAnalysis.debugVisuals && (
+                    <div className="pt-4 border-t border-slate-200 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold uppercase tracking-wider text-navy-900">
+                          Developer CV Pipeline Debug Stages
+                        </span>
+                        <span className="text-[10px] font-mono text-slate-500">
+                          Skin Coverage: {Math.round((currentAnalysis.skinCoverage ?? 0) * 100)}%
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        {[
+                          ["Original", currentAnalysis.debugVisuals.original],
+                          ["Detected Face", currentAnalysis.debugVisuals.detected_face],
+                          ["Facial Landmarks", currentAnalysis.debugVisuals.facial_landmarks],
+                          ["Skin Mask", currentAnalysis.debugVisuals.skin_mask],
+                          ["Excluded Regions", currentAnalysis.debugVisuals.excluded_regions],
+                          ["Skin-Only Image", currentAnalysis.debugVisuals.skin_only_image],
+                          ["Grad-CAM", currentAnalysis.debugVisuals.gradcam],
+                          ["Masked Grad-CAM", currentAnalysis.debugVisuals.masked_gradcam],
+                        ]
+                          .filter(([, src]) => Boolean(src))
+                          .map(([title, src]) => (
+                            <div key={String(title)} className="space-y-1 text-center">
+                              <div className="aspect-square rounded-xl overflow-hidden border border-slate-200 bg-slate-900">
+                                <img src={src} alt={String(title)} className="w-full h-full object-cover" />
+                              </div>
+                              <span className="text-[10px] font-semibold text-slate-700 block">
+                                {title}
+                              </span>
+                            </div>
+                          ))}
+                      </div>
+                    </div>
+                  )}
                 </Card>
 
                 {/* User Feedback Loop ("Does this analysis look correct?") */}

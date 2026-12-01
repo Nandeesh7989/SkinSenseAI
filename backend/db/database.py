@@ -68,6 +68,11 @@ def init_db():
             "analysis_method": "VARCHAR(40) DEFAULT 'CV_BASELINE'",
             "model_name": "VARCHAR(128)",
             "model_version": "VARCHAR(32) DEFAULT 'cv_v2'",
+            "model_status": "VARCHAR(32) DEFAULT 'unavailable'",
+            "skin_mask_valid": "BOOLEAN DEFAULT 1",
+            "skin_coverage": "FLOAT DEFAULT 0.0",
+            "gradcam_status": "VARCHAR(32) DEFAULT 'generated'",
+            "fallback_code": "VARCHAR(48)",
             "fallback_reason": "TEXT",
             "feedback_json": "TEXT",
         }

@@ -1,567 +1,88 @@
 """
-SkinSense AI - Real Computer Vision Skin Analysis Pipeline (cv_v2)
-Implements multi-stage OpenCV processing:
-1. Image Validation & Comprehensive Quality Assessment
-2. Face Detection (Frontal + Profile + Eye Validation)
-3. Face Alignment & Anatomical Cropping
-4. Adaptive Skin Region Segmentation (Excluding Eyes, Eyebrows, Lips, Hair, Background)
-5. Controlled Lighting / Color Normalization & Bilateral Noise Reduction
+SkinSense AI - Real Computer Vision Skin Analysis Pipeline (cv_v2 -> Skin-Masked)
+Implements multi-stage OpenCV + MediaPipe Facial Landmark processing:
+1. Image Validation & Comprehensive Quality Assessment (NO_FACE / MULTIPLE_FACES / LOW_IMAGE_QUALITY)
+2. Controlled Face Crop & Roll Alignment
+3. Facial Landmark Detection + Facial Skin Region Mask
+4. Explicit Non-Skin Exclusion (Hair, Eyes, Eyebrows, Lips, Teeth, Neck, Shirt, Background)
+5. Skin-Only Lighting / Color Normalization & Noise Reduction (zero background bleed)
 6. Multi-Region Analysis (Forehead, Left Cheek, Right Cheek, Nose, Chin)
-7. Measurable Feature Extraction (Oiliness, Dryness, Redness, Pigmentation, Dark Spots,
-   Uneven Tone, Texture, Visible Pores, Acne-Like Appearance, Dullness)
-8. Evidence-Based Skin Type Classification, Concern Detection, Confidence & Visual Overlays
+7. Masked Skin Feature Extraction, Skin-Type & Concern Classification
+8. Masked Grad-CAM Visualization (zero activation outside valid facial skin)
 """
 
 from __future__ import annotations
 
-import base64
-import io
-import math
+import logging
+import os
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
-from PIL import Image
 
-try:
-    import cv2
-    HAS_OPENCV = True
-except ImportError:
-    HAS_OPENCV = False
-
-CV_PIPELINE_VERSION = "cv_v2"
-INSUFFICIENT_QUALITY_MESSAGE = (
-    "The image quality is insufficient for reliable analysis. "
-    "Please upload a clear, front-facing image in natural lighting."
+from services.gradcam_service import generate_masked_gradcam
+from services.skin_segmentation import (
+    HAS_OPENCV,
+    INSUFFICIENT_SKIN_MESSAGE,
+    LOW_QUALITY_MESSAGE,
+    MULTIPLE_FACES_MESSAGE,
+    NO_FACE_MESSAGE,
+    align_and_crop_face as seg_align_and_crop_face,
+    apply_skin_mask,
+    build_segmentation_debug_visuals,
+    create_facial_skin_mask,
+    detect_face_and_quality as seg_detect_face_and_quality,
+    encode_image_data_url,
 )
 
-# Load Haar cascades once if OpenCV is available
-_CASCADE_CACHE: Dict[str, Any] = {}
+if HAS_OPENCV:
+    import cv2
 
+logger = logging.getLogger("skinsense.cv_pipeline")
 
-def _get_cascade(filename: str):
-    if not HAS_OPENCV:
-        return None
-    if filename in _CASCADE_CACHE:
-        return _CASCADE_CACHE[filename]
-    try:
-        cascade_dir = getattr(cv2.data, "haarcascades", "")
-        path = f"{cascade_dir}{filename}"
-        clf = cv2.CascadeClassifier(path)
-        if clf.empty():
-            _CASCADE_CACHE[filename] = None
-        else:
-            _CASCADE_CACHE[filename] = clf
-    except Exception:
-        _CASCADE_CACHE[filename] = None
-    return _CASCADE_CACHE[filename]
+CV_PIPELINE_VERSION = "cv_v3_masked"
+INSUFFICIENT_QUALITY_MESSAGE = LOW_QUALITY_MESSAGE
 
 
 def _encode_bgr_to_data_url(image: np.ndarray, quality: int = 90) -> str:
-    if HAS_OPENCV:
-        ok, buf = cv2.imencode(".jpg", image, [int(cv2.IMWRITE_JPEG_QUALITY), quality])
-        if ok:
-            return "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode("utf-8")
-    pil_img = Image.fromarray(image[:, :, ::-1])
-    bio = io.BytesIO()
-    pil_img.save(bio, format="JPEG", quality=quality)
-    return "data:image/jpeg;base64," + base64.b64encode(bio.getvalue()).decode("utf-8")
-
-
-def _compute_inclusive_skin_mask_ycrcb_hsv(bgr: np.ndarray) -> np.ndarray:
-    """Broad inclusive skin candidate mask supporting Fitzpatrick I-VI skin tones."""
-    if not HAS_OPENCV:
-        b = bgr[:, :, 0].astype(np.float32)
-        g = bgr[:, :, 1].astype(np.float32)
-        r = bgr[:, :, 2].astype(np.float32)
-        mask = (r > 45) & (g > 30) & (b > 20) & (r >= g * 0.92) & (r >= b * 1.02) & ((np.maximum(np.maximum(r, g), b) - np.minimum(np.minimum(r, g), b)) > 10)
-        return (mask.astype(np.uint8) * 255)
-
-    ycrcb = cv2.cvtColor(bgr, cv2.COLOR_BGR2YCrCb)
-    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
-
-    # Broad YCrCb skin range (inclusive across light to deep skin tones)
-    y, cr, cb = cv2.split(ycrcb)
-    mask_ycrcb = (y > 28) & (cr >= 126) & (cr <= 185) & (cb >= 72) & (cb <= 138)
-
-    # Broad HSV skin range (warm reds/oranges/browns, avoiding vivid blue/green backgrounds)
-    h, s, v = cv2.split(hsv)
-    mask_hsv = ((h <= 28) | (h >= 162)) & (s >= 14) & (s <= 215) & (v >= 35)
-
-    combined = (mask_ycrcb & mask_hsv).astype(np.uint8) * 255
-    return combined
-
-
-def _iou(box_a: Tuple[int, int, int, int], box_b: Tuple[int, int, int, int]) -> float:
-    ax, ay, aw, ah = box_a
-    bx, by, bw, bh = box_b
-    x1 = max(ax, bx)
-    y1 = max(ay, by)
-    x2 = min(ax + aw, bx + bw)
-    y2 = min(ay + ah, by + bh)
-    inter = max(0, x2 - x1) * max(0, y2 - y1)
-    if inter == 0:
-        return 0.0
-    union = aw * ah + bw * bh - inter
-    return inter / max(union, 1)
-
-
-def _deduplicate_boxes(boxes: List[Tuple[int, int, int, int]], iou_thresh: float = 0.35) -> List[Tuple[int, int, int, int]]:
-    if not boxes:
-        return []
-    sorted_boxes = sorted(boxes, key=lambda b: b[2] * b[3], reverse=True)
-    kept: List[Tuple[int, int, int, int]] = []
-    for box in sorted_boxes:
-        if all(_iou(box, k) < iou_thresh for k in kept):
-            kept.append(box)
-    return kept
+    return encode_image_data_url(image, fmt="jpg", quality=quality)
 
 
 def detect_faces_and_quality(image: np.ndarray) -> Dict[str, Any]:
-    """
-    Runs comprehensive image quality and face-detection evaluation:
-    - Resolution, blur (Laplacian variance), brightness, contrast, shadows, exposure, smoothing filters
-    - Frontal face detection, profile detection, eye detection, multiple-face check,
-      face size, partial/edge clipping, head tilt angle, and skin-coverage validation.
-    """
-    h, w = image.shape[:2]
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if HAS_OPENCV else (
-        0.114 * image[:, :, 0] + 0.587 * image[:, :, 1] + 0.299 * image[:, :, 2]
-    ).astype(np.uint8)
-
-    errors: List[str] = []
-    warnings: List[str] = []
-    messages: List[str] = []
-
-    # 1. Resolution check
-    if w < 250 or h < 250:
-        res_score, res_label = 15, "Low"
-        errors.append(f"Image resolution is too low ({w}x{h}px). Minimum required is 250x250px.")
-    elif w < 480 or h < 480:
-        res_score, res_label = 68, "Sufficient"
-        warnings.append("Image resolution is moderate; a higher-resolution photo improves fine texture analysis.")
-    else:
-        res_score, res_label = 100, "Good"
-        messages.append("Resolution is sufficient")
-
-    # 2. Brightness, exposure & contrast
-    mean_lum = float(np.mean(gray))
-    std_lum = float(np.std(gray))
-    dark_ratio = float(np.sum(gray < 28) / gray.size)
-    bright_ratio = float(np.sum(gray > 238) / gray.size)
-
-    if mean_lum < 42 or dark_ratio > 0.52:
-        bright_score, bright_label = 20, "Extreme"
-        errors.append("Image is too dark / underexposed for reliable skin evaluation.")
-    elif mean_lum < 72 or dark_ratio > 0.35:
-        bright_score, bright_label = 64, "Slightly Dark"
-        warnings.append("Lighting appears slightly dark; natural daylight gives cleaner color signals.")
-    elif mean_lum > 222 or bright_ratio > 0.45:
-        bright_score, bright_label = 20, "Extreme"
-        errors.append("Image is overexposed or washed out; reduce direct flash or glare.")
-    elif mean_lum > 192 or bright_ratio > 0.28:
-        bright_score, bright_label = 68, "Slightly Bright"
-        warnings.append("Image appears slightly bright with minor highlight clipping.")
-    else:
-        bright_score, bright_label = 95, "Good"
-        messages.append("Lighting appears acceptable")
-
-    if std_lum < 14.0:
-        exp_score, exp_label = 35, "Low Contrast"
-        errors.append("Image has extremely low contrast or appears obscured.")
-    elif dark_ratio > 0.30 and bright_ratio > 0.22:
-        exp_score, exp_label = 58, "High Contrast"
-        warnings.append("Harsh shadows and bright highlights detected; softer even lighting is recommended.")
-    else:
-        exp_score, exp_label = 94, "Balanced"
-
-    # 3. Sharpness / blur (global + central region)
-    if HAS_OPENCV:
-        lap_global = float(cv2.Laplacian(gray, cv2.CV_64F).var())
-    else:
-        gf = gray.astype(np.float64)
-        lap = np.roll(gf, 1, 0) + np.roll(gf, -1, 0) + np.roll(gf, 1, 1) + np.roll(gf, -1, 1) - 4.0 * gf
-        lap_global = float(np.var(lap[1:-1, 1:-1]))
-
-    if lap_global < 22.0:
-        sharp_score, sharp_label = 22, "Blurry"
-        errors.append("Image is blurry or out of focus. Please capture a sharp, steady image.")
-    elif lap_global < 52.0:
-        sharp_score, sharp_label = 68, "Acceptable"
-        warnings.append("Slight motion blur detected; texture confidence may be reduced.")
-    else:
-        sharp_score, sharp_label = 96, "Sharp"
-
-    # 4. Face Detection (OpenCV Haar Cascades + Skin Verification)
-    face_detected = False
-    face_status = "not_found"
-    face_count = 0
-    primary_face: Optional[Tuple[int, int, int, int]] = None
-    eyes_detected: List[Tuple[int, int, int, int]] = []
-    tilt_angle_deg = 0.0
-    face_coverage_ratio = 0.0
-    face_skin_ratio = 0.0
-    shadow_asymmetry = 0.0
-    filter_smoothing_suspected = False
-    face_detection_confidence = 0.0
-
-    if HAS_OPENCV:
-        # Scale down for consistent fast Haar detection
-        det_scale = min(1.0, 640.0 / max(w, h))
-        det_gray = cv2.resize(gray, (int(w * det_scale), int(h * det_scale))) if det_scale < 1.0 else gray
-        det_bgr = cv2.resize(image, (int(w * det_scale), int(h * det_scale))) if det_scale < 1.0 else image
-        det_gray_eq = cv2.equalizeHist(det_gray)
-
-        skin_cand = _compute_inclusive_skin_mask_ycrcb_hsv(det_bgr)
-        min_dim = max(48, int(min(det_gray.shape[:2]) * 0.14))
-
-        frontal_boxes: List[Tuple[int, int, int, int]] = []
-        for cascade_name in ["haarcascade_frontalface_default.xml", "haarcascade_frontalface_alt2.xml"]:
-            clf = _get_cascade(cascade_name)
-            if clf is not None:
-                raw = clf.detectMultiScale(det_gray_eq, scaleFactor=1.1, minNeighbors=5, minSize=(min_dim, min_dim))
-                for (fx, fy, fw, fh) in raw:
-                    roi_skin = skin_cand[fy : fy + fh, fx : fx + fw]
-                    s_ratio = float(np.sum(roi_skin > 0) / max(roi_skin.size, 1))
-                    if s_ratio >= 0.16:
-                        frontal_boxes.append((int(fx / det_scale), int(fy / det_scale), int(fw / det_scale), int(fh / det_scale)))
-
-        frontal_boxes = _deduplicate_boxes(frontal_boxes, iou_thresh=0.35)
-
-        # Check profile face if no frontal face found
-        profile_boxes: List[Tuple[int, int, int, int]] = []
-        if not frontal_boxes:
-            prof_clf = _get_cascade("haarcascade_profileface.xml")
-            if prof_clf is not None:
-                for flipped in [False, True]:
-                    test_g = cv2.flip(det_gray_eq, 1) if flipped else det_gray_eq
-                    test_skin = cv2.flip(skin_cand, 1) if flipped else skin_cand
-                    raw_p = prof_clf.detectMultiScale(test_g, scaleFactor=1.1, minNeighbors=5, minSize=(min_dim, min_dim))
-                    for (px, py, pw, ph) in raw_p:
-                        roi_skin = test_skin[py : py + ph, px : px + pw]
-                        if float(np.sum(roi_skin > 0) / max(roi_skin.size, 1)) >= 0.16:
-                            real_px = (det_gray.shape[1] - px - pw) if flipped else px
-                            profile_boxes.append((int(real_px / det_scale), int(py / det_scale), int(pw / det_scale), int(ph / det_scale)))
-                profile_boxes = _deduplicate_boxes(profile_boxes, iou_thresh=0.35)
-
-        if len(frontal_boxes) > 1:
-            face_count = len(frontal_boxes)
-            face_status = "multiple_faces"
-            errors.append(f"Multiple faces detected ({face_count}). Please upload an image showing only one face.")
-        elif len(frontal_boxes) == 1:
-            primary_face = frontal_boxes[0]
-            face_count = 1
-            fx, fy, fw, fh = primary_face
-            face_coverage_ratio = (fw * fh) / float(max(w * h, 1))
-
-            # Check face size in frame
-            if fw / float(w) < 0.18 and fh / float(h) < 0.18:
-                face_status = "too_small"
-                errors.append("Detected face is too small in the frame. Please move closer to the camera.")
-            else:
-                # Check partial clipping against image borders
-                clipped_left = fx <= 2
-                clipped_right = (fx + fw) >= (w - 2)
-                clipped_top = fy <= 2
-                clipped_bottom = (fy + fh) >= (h - 2)
-                aspect_ratio = fw / float(max(fh, 1))
-                if (sum([clipped_left, clipped_right, clipped_top, clipped_bottom]) >= 2) or aspect_ratio < 0.62 or aspect_ratio > 1.45:
-                    face_status = "partial_face"
-                    errors.append("Only a partial face is visible. Please center your full face inside the frame.")
-                else:
-                    face_detected = True
-                    face_status = "ok"
-
-            # Inspect face ROI: skin ratio, local sharpness, shadow symmetry, eyes & angle
-            roi_bgr = image[max(0, fy) : min(h, fy + fh), max(0, fx) : min(w, fx + fw)]
-            roi_gray = gray[max(0, fy) : min(h, fy + fh), max(0, fx) : min(w, fx + fw)]
-            if roi_bgr.size > 0:
-                roi_skin_mask = _compute_inclusive_skin_mask_ycrcb_hsv(roi_bgr)
-                face_skin_ratio = float(np.sum(roi_skin_mask > 0) / max(roi_skin_mask.size, 1))
-
-                # Face-level sharpness check (overrides background-only sharpness)
-                lap_face = float(cv2.Laplacian(roi_gray, cv2.CV_64F).var())
-                if lap_face < 20.0 and sharp_label != "Blurry":
-                    sharp_score, sharp_label = 25, "Blurry"
-                    errors.append("Facial region appears out of focus. Please upload a clearer photo.")
-                elif lap_face < 42.0 and sharp_label == "Sharp":
-                    sharp_score, sharp_label = 70, "Acceptable"
-                    warnings.append("Facial region has mild softness; ensure steady camera focus.")
-
-                # Excessive smoothing / heavy filter check: very low high-pass noise variance despite sharp edges
-                skin_pixels_gray = roi_gray[roi_skin_mask > 0]
-                if skin_pixels_gray.size > 200:
-                    blurred_roi = cv2.GaussianBlur(roi_gray, (5, 5), 0)
-                    hp_res = np.abs(roi_gray.astype(np.float32) - blurred_roi.astype(np.float32))
-                    skin_hp_mean = float(np.mean(hp_res[roi_skin_mask > 0]))
-                    if skin_hp_mean < 0.85 and lap_face < 48.0:
-                        filter_smoothing_suspected = True
-                        warnings.append("Heavy smoothing or filter effect detected; micro-texture signals may be understated.")
-
-                # Left vs right cheek shadow asymmetry
-                mid_x = roi_gray.shape[1] // 2
-                left_mean = float(np.mean(roi_gray[:, :mid_x])) if mid_x > 0 else mean_lum
-                right_mean = float(np.mean(roi_gray[:, mid_x:])) if mid_x > 0 else mean_lum
-                shadow_asymmetry = abs(left_mean - right_mean) / max(left_mean, right_mean, 1.0)
-                if shadow_asymmetry > 0.36:
-                    exp_score = min(exp_score, 55)
-                    exp_label = "Uneven Shadows"
-                    warnings.append("Strong directional shadow across one side of the face detected. Use front-facing even lighting.")
-
-                # Occlusion check (e.g. mask/sunglasses/hand covering > 78% of face)
-                if face_skin_ratio < 0.22:
-                    face_status = "occluded"
-                    face_detected = False
-                    errors.append("Large facial occlusion detected (e.g., mask, sunglasses, or hand). Keep skin unobstructed.")
-
-                # Eye detection in upper 55% of face ROI for roll alignment & frontal confirmation
-                eye_clf = _get_cascade("haarcascade_eye.xml")
-                if eye_clf is not None and roi_gray.shape[0] > 40 and roi_gray.shape[1] > 40:
-                    upper_h = int(roi_gray.shape[0] * 0.58)
-                    upper_gray = cv2.equalizeHist(roi_gray[:upper_h, :])
-                    raw_eyes = eye_clf.detectMultiScale(
-                        upper_gray,
-                        scaleFactor=1.1,
-                        minNeighbors=5,
-                        minSize=(max(16, int(fw * 0.10)), max(14, int(fh * 0.08))),
-                    )
-                    cand_eyes = _deduplicate_boxes([(int(ex), int(ey), int(ew), int(eh)) for (ex, ey, ew, eh) in raw_eyes], 0.3)
-                    # Filter plausible eyes (left and right sides)
-                    cand_eyes = [e for e in cand_eyes if e[1] + e[3] // 2 < upper_h and e[2] < fw * 0.42]
-                    eyes_detected = sorted(cand_eyes, key=lambda b: b[0])[:2]
-                    if len(eyes_detected) == 2:
-                        e1, e2 = eyes_detected[0], eyes_detected[1]
-                        c1x, c1y = e1[0] + e1[2] / 2.0, e1[1] + e1[3] / 2.0
-                        c2x, c2y = e2[0] + e2[2] / 2.0, e2[1] + e2[3] / 2.0
-                        if abs(c2x - c1x) > fw * 0.16:
-                            tilt_angle_deg = float(math.degrees(math.atan2(c2y - c1y, c2x - c1x)))
-                            if abs(tilt_angle_deg) > 25.0:
-                                warnings.append(f"Noticeable head tilt ({round(abs(tilt_angle_deg), 1)}°) detected; face will be aligned.")
-
-                face_detection_confidence = round(
-                    min(0.96, 0.52 + (min(face_skin_ratio, 0.70) * 0.40) + (0.15 if len(eyes_detected) >= 2 else 0.05)),
-                    2,
-                )
-        elif len(profile_boxes) > 0:
-            face_count = len(profile_boxes)
-            face_status = "side_profile"
-            errors.append("Side profile detected. Please upload a clear, front-facing photo looking directly at the camera.")
-        else:
-            face_status = "not_found"
-            errors.append("No clear front-facing human face detected in the image.")
-    else:
-        # Pure NumPy/PIL fallback when OpenCV is absent (should not occur when opencv-python-headless is installed)
-        skin_cand = _compute_inclusive_skin_mask_ycrcb_hsv(image)
-        face_skin_ratio = float(np.sum(skin_cand > 0) / max(skin_cand.size, 1))
-        if face_skin_ratio >= 0.25:
-            face_detected = True
-            face_status = "ok_fallback"
-            primary_face = (int(w * 0.15), int(h * 0.10), int(w * 0.70), int(h * 0.80))
-            face_coverage_ratio = 0.56
-            face_detection_confidence = 0.55
-            warnings.append("OpenCV face cascade unavailable; using central skin-region estimation.")
-        else:
-            errors.append("No clear skin/facial region detected.")
-
-    # Composite quality score (0-100)
-    face_score = 96 if face_detected else 15
-    if filter_smoothing_suspected:
-        sharp_score = min(sharp_score, 62)
-
-    composite = int(
-        round(
-            res_score * 0.18
-            + bright_score * 0.24
-            + sharp_score * 0.24
-            + exp_score * 0.12
-            + face_score * 0.22
-        )
-    )
-    composite = max(12, min(98, composite))
-
-    is_valid = (len(errors) == 0) and face_detected and (composite >= 50)
-    if not is_valid:
-        composite = min(composite, 44)
-        if INSUFFICIENT_QUALITY_MESSAGE not in errors:
-            errors.insert(0, INSUFFICIENT_QUALITY_MESSAGE)
-
-    status = "good"
-    if not is_valid or composite < 50:
-        status = "error"
-    elif len(warnings) > 0 or composite < 75:
-        status = "warning"
-
-    return {
-        "score": composite,
-        "is_valid": is_valid,
-        "status": status,
-        "face_detected": face_detected,
-        "face_status": face_status,
-        "face_count": face_count,
-        "primary_face_box": list(primary_face) if primary_face else None,
-        "eyes_detected_local": [list(e) for e in eyes_detected],
-        "tilt_angle_deg": round(tilt_angle_deg, 1),
-        "face_coverage_ratio": round(face_coverage_ratio, 3),
-        "face_skin_ratio": round(face_skin_ratio, 3),
-        "face_detection_confidence": face_detection_confidence,
-        "shadow_asymmetry": round(shadow_asymmetry, 3),
-        "filter_smoothing_suspected": filter_smoothing_suspected,
-        "breakdown": {
-            "resolution": res_label,
-            "brightness": bright_label,
-            "sharpness": sharp_label,
-            "exposure": exp_label,
-            "face_visibility": "Front-Facing Clear" if face_detected else face_status.replace("_", " ").title(),
-            "average_luminance": round(mean_lum, 1),
-            "contrast_std": round(std_lum, 1),
-            "laplacian_variance": round(lap_global, 1),
-            "width": w,
-            "height": h,
-        },
-        "messages": messages if is_valid else [],
-        "warnings": warnings,
-        "errors": errors,
-    }
+    """Delegates to skin_segmentation.detect_face_and_quality (MediaPipe + OpenCV Haar)."""
+    return seg_detect_face_and_quality(image)
 
 
-def align_and_crop_face(image: np.ndarray, quality_info: Dict[str, Any], target_size: Tuple[int, int] = (512, 512)) -> np.ndarray:
-    """
-    Rotates image to correct roll tilt (if both eyes detected) and crops cleanly to the facial region,
-    preserving forehead through chin while eliminating distracting background.
-    """
-    h, w = image.shape[:2]
-    box = quality_info.get("primary_face_box")
-    if not box:
-        # Center square crop fallback
-        side = min(h, w)
-        y0 = (h - side) // 2
-        x0 = (w - side) // 2
-        cropped = image[y0 : y0 + side, x0 : x0 + side]
-        return cv2.resize(cropped, target_size, interpolation=cv2.INTER_AREA) if HAS_OPENCV else cropped
-
-    fx, fy, fw, fh = box
-    angle = float(quality_info.get("tilt_angle_deg", 0.0))
-
-    working = image
-    if HAS_OPENCV and 1.5 <= abs(angle) <= 28.0:
-        center = (fx + fw / 2.0, fy + fh / 2.0)
-        rot_mat = cv2.getRotationMatrix2D(center, angle, 1.0)
-        working = cv2.warpAffine(image, rot_mat, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
-
-    # Expand box carefully: include upper forehead (+18%), chin (+10%), cheeks (+6%)
-    x1 = max(0, int(fx - fw * 0.06))
-    x2 = min(w, int(fx + fw * 1.06))
-    y1 = max(0, int(fy - fh * 0.18))
-    y2 = min(h, int(fy + fh * 1.10))
-
-    cropped = working[y1:y2, x1:x2]
-    if cropped.size == 0:
-        cropped = working
-
-    if HAS_OPENCV:
-        interp = cv2.INTER_AREA if (cropped.shape[0] > target_size[0] or cropped.shape[1] > target_size[1]) else cv2.INTER_CUBIC
-        return cv2.resize(cropped, target_size, interpolation=interp)
-    pil_img = Image.fromarray(cropped[:, :, ::-1]).resize(target_size, Image.Resampling.LANCZOS)
-    return np.array(pil_img)[:, :, ::-1].copy()
+def align_and_crop_face(
+    image: np.ndarray,
+    quality_info: Dict[str, Any],
+    target_size: Tuple[int, int] = (512, 512),
+) -> np.ndarray:
+    """Delegates to tight face crop & roll alignment."""
+    return seg_align_and_crop_face(image, quality_info, target_size=target_size)
 
 
 def segment_skin_and_regions(aligned_face: np.ndarray) -> Tuple[np.ndarray, Dict[str, np.ndarray]]:
+    """Backward-compatible wrapper returning `(final_skin_mask, regions)`."""
+    seg = create_facial_skin_mask(aligned_face)
+    return seg["final_skin_mask"], seg["regions"]
+
+
+def normalize_skin_lighting(skin_only_filter_bgr: np.ndarray, skin_mask: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
     """
-    Creates an accurate skin mask excluding background, hair, eyes, eyebrows, lips, and shadows,
-    then partitions it into 5 anatomical regions: Forehead, Left Cheek, Right Cheek, Nose, Chin.
-    """
-    h, w = aligned_face.shape[:2]
-
-    # 1. Broad YCrCb + HSV skin candidate
-    base_skin = _compute_inclusive_skin_mask_ycrcb_hsv(aligned_face)
-
-    if HAS_OPENCV:
-        lab = cv2.cvtColor(aligned_face, cv2.COLOR_BGR2LAB).astype(np.float32)
-        L_ch, a_ch, b_ch = cv2.split(lab)
-
-        # Anchor skin tone sample from central cheek/bridge zone so all skin tones (I-VI) match accurately
-        anchor_y1, anchor_y2 = int(h * 0.42), int(h * 0.64)
-        anchor_x1, anchor_x2 = int(w * 0.24), int(w * 0.76)
-        anchor_mask = base_skin[anchor_y1:anchor_y2, anchor_x1:anchor_x2] > 0
-
-        if np.sum(anchor_mask) > 150:
-            med_a = float(np.median(a_ch[anchor_y1:anchor_y2, anchor_x1:anchor_x2][anchor_mask]))
-            med_b = float(np.median(b_ch[anchor_y1:anchor_y2, anchor_x1:anchor_x2][anchor_mask]))
-            med_L = float(np.median(L_ch[anchor_y1:anchor_y2, anchor_x1:anchor_x2][anchor_mask]))
-            adaptive_skin = (
-                (np.abs(a_ch - med_a) <= 28.0)
-                & (np.abs(b_ch - med_b) <= 30.0)
-                & (np.abs(L_ch - med_L) <= 95.0)
-                & (L_ch >= 22.0)
-            )
-            raw_mask = ((base_skin > 0) | adaptive_skin).astype(np.uint8) * 255
-        else:
-            med_a = float(np.median(a_ch))
-            raw_mask = base_skin.copy()
-
-        # 2. Face oval boundary (excludes background, ears, hair sides, neck/shirt)
-        oval_mask = np.zeros((h, w), dtype=np.uint8)
-        cv2.ellipse(oval_mask, (w // 2, int(h * 0.51)), (int(w * 0.39), int(h * 0.45)), 0, 0, 360, 255, -1)
-        skin_mask = cv2.bitwise_and(raw_mask, oval_mask)
-
-        # 3. Exclude eyes & eyebrows (upper-mid bilateral periocular regions)
-        cv2.ellipse(skin_mask, (int(w * 0.34), int(h * 0.36)), (int(w * 0.13), int(h * 0.075)), 0, 0, 360, 0, -1)
-        cv2.ellipse(skin_mask, (int(w * 0.66), int(h * 0.36)), (int(w * 0.13), int(h * 0.075)), 0, 0, 360, 0, -1)
-
-        # 4. Exclude lips / mouth zone & nostril dark cavities
-        cv2.ellipse(skin_mask, (int(w * 0.50), int(h * 0.74)), (int(w * 0.16), int(h * 0.07)), 0, 0, 360, 0, -1)
-        cv2.ellipse(skin_mask, (int(w * 0.50), int(h * 0.59)), (int(w * 0.075), int(h * 0.035)), 0, 0, 360, 0, -1)
-
-        # Also remove saturated crimson/purple lip bleed just outside mouth ellipse
-        mouth_band = np.zeros((h, w), dtype=bool)
-        mouth_band[int(h * 0.65) : int(h * 0.83), int(w * 0.30) : int(w * 0.70)] = True
-        lip_pixels = mouth_band & (a_ch > med_a + 14.0)
-        skin_mask[lip_pixels] = 0
-
-        # 5. Morphological cleaning (remove tiny hair specks & close micro-gaps)
-        kernel_open = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
-        kernel_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
-        skin_mask = cv2.morphologyEx(skin_mask, cv2.MORPH_OPEN, kernel_open)
-        skin_mask = cv2.morphologyEx(skin_mask, cv2.MORPH_CLOSE, kernel_close)
-    else:
-        skin_mask = base_skin
-
-    # 6. Define 5 anatomical facial regions inside aligned 512x512 face crop
-    region_boxes = {
-        "forehead": (int(w * 0.24), int(h * 0.09), int(w * 0.76), int(h * 0.28)),
-        "left_cheek": (int(w * 0.13), int(h * 0.44), int(w * 0.39), int(h * 0.70)),
-        "right_cheek": (int(w * 0.61), int(h * 0.44), int(w * 0.87), int(h * 0.70)),
-        "nose": (int(w * 0.41), int(h * 0.36), int(w * 0.59), int(h * 0.59)),
-        "chin": (int(w * 0.33), int(h * 0.79), int(w * 0.67), int(h * 0.94)),
-    }
-
-    regions: Dict[str, np.ndarray] = {}
-    for name, (x1, y1, x2, y2) in region_boxes.items():
-        rmask = np.zeros((h, w), dtype=np.uint8)
-        rmask[y1:y2, x1:x2] = 255
-        regions[name] = cv2.bitwise_and(skin_mask, rmask) if HAS_OPENCV else (skin_mask & rmask)
-
-    return skin_mask, regions
-
-
-def normalize_skin_lighting(aligned_face: np.ndarray, skin_mask: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
-    """
-    Returns (white_balanced_face, illumination_normalized_face).
-    Preserves true redness/pigmentation signal in white_balanced_face while stabilizing shadows
-    and noise in illumination_normalized_face for texture & spot analysis.
+    Runs white-balance and bilateral smoothing STRICTLY on `skin_only_filter_bgr`
+    (where pixels outside `skin_mask` are already replaced by valid-skin median fill),
+    preventing non-skin pixels from affecting local illumination or histogram normalization.
     """
     if not HAS_OPENCV:
-        return aligned_face.copy(), aligned_face.copy()
+        return skin_only_filter_bgr.copy(), skin_only_filter_bgr.copy()
 
-    wb = aligned_face.astype(np.float32)
+    wb = skin_only_filter_bgr.astype(np.float32)
     valid = skin_mask > 0
     if np.sum(valid) > 300:
-        # Balanced illuminant normalization (45% gray-world pull, clamped [0.85, 1.15]):
-        # Removes warm/cool ambient lighting casts without erasing localized cheek erythema.
         b_mean = float(np.mean(wb[:, :, 0][valid]))
         g_mean = float(np.mean(wb[:, :, 1][valid]))
         r_mean = float(np.mean(wb[:, :, 2][valid]))
         lum_avg = (b_mean + g_mean + r_mean) / 3.0
-        # Target natural skin illuminant neutrality (~R:G:B slight warmth 1.06:0.98:0.96 preserved)
         targets = [lum_avg * 0.95, lum_avg * 0.99, lum_avg * 1.06]
         for ch_idx, (ch_mean, tgt) in enumerate(zip([b_mean, g_mean, r_mean], targets)):
             if ch_mean > 10.0:
@@ -570,7 +91,6 @@ def normalize_skin_lighting(aligned_face: np.ndarray, skin_mask: np.ndarray) -> 
                 wb[:, :, ch_idx] = np.clip(wb[:, :, ch_idx] * gain, 0, 255)
     wb_u8 = wb.astype(np.uint8)
 
-    # Gentle LAB L-channel normalization blended 60/40 + light edge-preserving denoising
     lab = cv2.cvtColor(wb_u8, cv2.COLOR_BGR2LAB)
     l_ch, a_ch, b_ch = cv2.split(lab)
     clahe = cv2.createCLAHE(clipLimit=1.2, tileGridSize=(8, 8))
@@ -665,7 +185,7 @@ def _extract_zone_features(wb_bgr: np.ndarray, norm_bgr: np.ndarray, zone_mask: 
     matte_factor = float(np.clip(1.0 - shine_index * 0.80, 0.15, 1.0))
     fine_lap = np.abs(cv2.Laplacian(L_wb, cv2.CV_32F))
     fine_contrast = float(np.mean(fine_lap[valid]))
-    dryness_raw = ((max(0.0, fine_contrast - 2.6) / 10.5) * 0.55 + (max(0.0, texture_highpass - 0.95) / 3.2) * 0.45) * matte_factor
+    dryness_raw = ((max(0.0, fine_contrast - 2.6) / 8.8) * 0.55 + (max(0.0, texture_highpass - 0.95) / 2.75) * 0.45) * matte_factor
     dryness_index = float(np.clip(dryness_raw, 0.0, 1.0))
 
     # 5. Dark Spots (localized macules noticeably darker than local skin surround)
@@ -849,7 +369,7 @@ def _classify_skin_type(
     rc = regional_scores.get("right_cheek", {})
     ch = regional_scores.get("chin", {})
 
-    tzone_oils = [z.get("oiliness", global_scores["oiliness"]) for z in [fh, ns, ch] if z]
+    tzone_oils = [z.get("oiliness", global_scores["oiliness"]) for z in [fh, ns] if z]
     cheek_oils = [z.get("oiliness", global_scores["oiliness"]) for z in [lc, rc] if z]
     cheek_drys = [z.get("dryness", global_scores["dryness"]) for z in [lc, rc] if z]
     cheek_reds = [z.get("redness", global_scores["redness"]) for z in [lc, rc] if z]
@@ -865,16 +385,16 @@ def _classify_skin_type(
 
     # Compute affinity scores for the 5 skin types strictly from measurable signals
     candidates = {
-        "oily": max(0.0, (global_scores["oiliness"] * 0.55 + tzone_oil * 0.25 + cheek_oil * 0.20) - (0.18 if oil_diff > 0.16 else 0.0)),
+        "oily": max(0.0, (global_scores["oiliness"] * 0.55 + tzone_oil * 0.25 + cheek_oil * 0.20) - (0.20 if oil_diff > 0.12 and cheek_oil < 0.20 else 0.0)),
         "dry": max(0.0, (global_scores["dryness"] * 0.55 + cheek_dry * 0.35 + (1.0 - global_scores["oiliness"]) * 0.10)),
-        "combination": max(0.0, (tzone_oil * 0.45 + max(0.0, oil_diff) * 1.15 + cheek_dry * 0.25)),
+        "combination": max(0.0, (tzone_oil * 0.50 + max(0.0, oil_diff) * 1.35 + cheek_dry * 0.25)),
         "sensitive": max(0.0, (global_scores["redness"] * 0.55 + cheek_red * 0.45 + (0.14 if reported_sens == "high" else 0.0))),
         "normal": max(0.0, 0.60 - abs(global_scores["oiliness"] - 0.25) * 0.9 - abs(global_scores["dryness"] - 0.20) * 0.9 - max(0.0, max(global_scores["redness"], cheek_red) - 0.30) * 1.1),
     }
 
     # Explicit regional Combination trigger if T-zone significantly oilier than cheeks
-    if oil_diff >= 0.12 and tzone_oil >= 0.40:
-        candidates["combination"] += 0.16
+    if oil_diff >= 0.12 and tzone_oil >= 0.22:
+        candidates["combination"] += 0.18
 
     ranked = sorted(candidates.items(), key=lambda x: x[1], reverse=True)
     top_type, top_val = ranked[0]
@@ -920,24 +440,41 @@ def _classify_skin_type(
 def run_cv_skin_pipeline(
     image_bgr: np.ndarray,
     questionnaire_data: Optional[Dict[str, Any]] = None,
+    include_debug: bool = False,
 ) -> Dict[str, Any]:
     """
-    Executes the complete CV analysis pipeline on a BGR numpy image.
-    Returns structured status, quality breakdown, face alignment/segmentation,
-    regional features, skin type, concern detections, confidence, and visual overlays.
+    Executes the complete facial-skin-only CV pipeline on a BGR numpy image:
+    1. Image Quality Validation & Face Detection (MediaPipe + OpenCV Haar)
+    2. Tight Face Crop & Roll Alignment
+    3. Facial Landmark Detection + Facial Skin Mask (Excluding hair/eyes/eyebrows/lips/teeth/neck/shirt/bg)
+    4. Skin-Only Preprocessing & Regional Analysis (Forehead, Cheeks, Nose, Chin)
+    5. Evidence-Based Skin Type & Concern Classification
+    6. Strictly Skin-Masked Grad-CAM & Optional Developer Debug Stages
     """
     quality = detect_faces_and_quality(image_bgr)
 
     if not quality["is_valid"]:
+        err_code = quality.get("error_code") or (
+            "MULTIPLE_FACES"
+            if quality.get("face_status") == "multiple_faces"
+            else ("NO_FACE" if not quality.get("face_detected") else "LOW_IMAGE_QUALITY")
+        )
+        msg = (quality.get("errors") or [INSUFFICIENT_QUALITY_MESSAGE])[0]
         return {
             "analysis_status": "INVALID_IMAGE",
+            "fallback_code": err_code,
             "analysis_method": "NONE",
             "analysis_version": CV_PIPELINE_VERSION,
             "model_status": "unavailable",
-            "fallback_reason": "Image quality or face visibility insufficient.",
+            "fallback_reason": msg,
             "image_quality": quality,
+            "face_detected": bool(quality.get("face_detected", False)),
+            "skin_mask_valid": False,
+            "skin_coverage": 0.0,
+            "skin_coverage_ratio": 0.0,
+            "gradcam_status": "unavailable",
             "feature_availability": {
-                "face_detection": quality["face_detected"],
+                "face_detection": bool(quality.get("face_detected", False)),
                 "skin_segmentation": False,
                 "texture_analysis": False,
                 "regional_analysis": False,
@@ -948,31 +485,46 @@ def run_cv_skin_pipeline(
                 "key": "insufficient_evidence",
                 "label": "Insufficient visual evidence",
                 "confidence": None,
-                "evidence": INSUFFICIENT_QUALITY_MESSAGE,
+                "evidence": msg,
             },
             "scores": {},
             "concerns": [],
             "regional_analysis": {},
             "raw_features": {},
-            "summary": INSUFFICIENT_QUALITY_MESSAGE,
+            "summary": msg,
             "overlay_data_url": None,
+            "gradcam": {
+                "gradcam_status": "unavailable",
+                "method": "NONE",
+                "heatmap_data_url": None,
+                "outside_mask_max_activation": 0.0,
+            },
+            "debug_visuals": None,
         }
 
-    # 1. Align & Crop Face
+    # 1. Controlled Face Crop & Roll Alignment
     aligned_face = align_and_crop_face(image_bgr, quality, target_size=(512, 512))
 
-    # 2. Segment Skin & Anatomical Zones
-    skin_mask, regions = segment_skin_and_regions(aligned_face)
-    skin_coverage_ratio = float(np.sum(skin_mask > 0) / max(skin_mask.size, 1))
+    # 2. Facial Landmarks, Facial Skin Mask & Non-Skin Exclusions
+    seg = create_facial_skin_mask(aligned_face)
+    skin_mask = seg["final_skin_mask"]
+    regions = seg["regions"]
+    skin_coverage_ratio = float(seg["skin_coverage"])
 
-    if skin_coverage_ratio < 0.18:
+    if not seg["skin_mask_valid"]:
         return {
             "analysis_status": "INVALID_IMAGE",
+            "fallback_code": "INSUFFICIENT_SKIN_REGION",
             "analysis_method": "NONE",
             "analysis_version": CV_PIPELINE_VERSION,
             "model_status": "unavailable",
-            "fallback_reason": "Insufficient unoccluded skin area detected after face alignment.",
+            "fallback_reason": INSUFFICIENT_SKIN_MESSAGE,
             "image_quality": quality,
+            "face_detected": True,
+            "skin_mask_valid": False,
+            "skin_coverage": round(skin_coverage_ratio, 3),
+            "skin_coverage_ratio": round(skin_coverage_ratio, 3),
+            "gradcam_status": "unavailable",
             "feature_availability": {
                 "face_detection": True,
                 "skin_segmentation": False,
@@ -985,20 +537,32 @@ def run_cv_skin_pipeline(
                 "key": "insufficient_evidence",
                 "label": "Insufficient visual evidence",
                 "confidence": None,
-                "evidence": INSUFFICIENT_QUALITY_MESSAGE,
+                "evidence": INSUFFICIENT_SKIN_MESSAGE,
             },
             "scores": {},
             "concerns": [],
             "regional_analysis": {},
             "raw_features": {},
-            "summary": INSUFFICIENT_QUALITY_MESSAGE,
+            "summary": INSUFFICIENT_SKIN_MESSAGE,
             "overlay_data_url": None,
+            "gradcam": {
+                "gradcam_status": "unavailable",
+                "method": "NONE",
+                "heatmap_data_url": None,
+                "outside_mask_max_activation": 0.0,
+            },
+            "debug_visuals": (
+                build_segmentation_debug_visuals(image_bgr, aligned_face, quality, seg)
+                if include_debug
+                else None
+            ),
         }
 
-    # 3. Lighting & Noise Normalization
-    wb_bgr, norm_bgr = normalize_skin_lighting(aligned_face, skin_mask)
+    # 3. Skin-Only Tensor Construction + Mask-Normalized Lighting Normalization
+    skin_only_visual, skin_only_filter = apply_skin_mask(aligned_face, skin_mask)
+    wb_bgr, norm_bgr = normalize_skin_lighting(skin_only_filter, skin_mask)
 
-    # 4. Global & Regional Feature Extraction
+    # 4. Global & Regional Feature Extraction (strictly inside masked skin pixels)
     global_raw = _extract_zone_features(wb_bgr, norm_bgr, skin_mask)
     global_scores = _feature_scores_from_zone(global_raw)
 
@@ -1070,7 +634,6 @@ def run_cv_skin_pipeline(
     for ckey, (cname, base_desc) in concern_defs.items():
         val = float(global_scores.get(ckey, 0.0))
 
-        # Find affected facial regions for this concern
         region_vals = [
             (region_display_names[rk], regional_scores[rk][ckey])
             for rk in region_display_names
@@ -1079,7 +642,6 @@ def run_cv_skin_pipeline(
         region_vals.sort(key=lambda x: x[1], reverse=True)
         affected_regions = [rname for rname, rval in region_vals if rval >= 0.36][:3]
 
-        # Abstention logic: do NOT fabricate concerns with insufficient visual evidence
         if val < 0.30:
             sig_level = "Not clearly detected"
             status_flag = "insufficient_evidence"
@@ -1124,12 +686,25 @@ def run_cv_skin_pipeline(
 
     concern_details.sort(key=lambda c: c["score"], reverse=True)
 
-    # 7. Visual Overlay
-    overlay_url = _generate_visual_overlay(wb_bgr, skin_mask, regions, global_scores)
-    processed_url = _encode_bgr_to_data_url(norm_bgr, quality=90)
+    # 7. Masked Grad-CAM & Skin-Only Processed Visual
+    gradcam_res = generate_masked_gradcam(
+        aligned_face_bgr=aligned_face,
+        skin_only_filter_bgr=skin_only_filter,
+        skin_mask=skin_mask,
+        scores=global_scores,
+        include_debug=include_debug,
+    )
+    overlay_url = gradcam_res["heatmap_data_url"]
+    processed_url = encode_image_data_url(skin_only_visual, fmt="png")
+
+    debug_visuals: Optional[Dict[str, str]] = None
+    if include_debug:
+        debug_visuals = build_segmentation_debug_visuals(image_bgr, aligned_face, quality, seg)
+        debug_visuals.update(gradcam_res.get("debug_visuals") or {})
 
     is_low_conf = quality["score"] < 62 or quality["filter_smoothing_suspected"]
     analysis_status = "LOW_CONFIDENCE" if is_low_conf else "PARTIAL"
+    fallback_code = "LOW_CONFIDENCE" if is_low_conf else "MODEL_UNAVAILABLE"
 
     detected_names = [c["name"].lower() for c in concern_details if c["status"] == "detected"][:3]
     if detected_names:
@@ -1148,12 +723,25 @@ def run_cv_skin_pipeline(
 
     return {
         "analysis_status": analysis_status,
+        "fallback_code": fallback_code,
         "analysis_method": "CV_BASELINE",
         "analysis_version": CV_PIPELINE_VERSION,
         "model_status": "unavailable",
-        "fallback_reason": "No trained deep-learning weight file loaded; using OpenCV regional visual estimation.",
+        "fallback_reason": "No trained deep-learning weight file loaded; using OpenCV regional skin-masked estimation.",
         "image_quality": quality,
+        "face_detected": True,
+        "skin_mask_valid": True,
+        "skin_coverage": round(skin_coverage_ratio, 3),
         "skin_coverage_ratio": round(skin_coverage_ratio, 3),
+        "segmentation_method": seg["segmentation_method"],
+        "gradcam_status": gradcam_res["gradcam_status"],
+        "gradcam": {
+            "gradcam_status": gradcam_res["gradcam_status"],
+            "method": gradcam_res["method"],
+            "heatmap_data_url": overlay_url,
+            "outside_mask_max_activation": gradcam_res["outside_mask_max_activation"],
+            "skin_activation_coverage": gradcam_res["skin_activation_coverage"],
+        },
         "feature_availability": {
             "face_detection": True,
             "skin_segmentation": True,
@@ -1171,4 +759,10 @@ def run_cv_skin_pipeline(
         "summary": summary,
         "processed_data_url": processed_url,
         "overlay_data_url": overlay_url,
+        "debug_visuals": debug_visuals,
+        # Transient arrays for ML inference / Masked Grad-CAM in model_service (stripped before JSON serialization)
+        "_aligned_face_bgr": aligned_face,
+        "_skin_only_filter_bgr": skin_only_filter,
+        "_skin_only_visual_bgr": skin_only_visual,
+        "_skin_mask": skin_mask,
     }

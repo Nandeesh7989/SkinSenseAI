@@ -26,21 +26,21 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     ref
   ) => {
     const baseStyles =
-      "inline-flex items-center justify-center font-medium transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none rounded-xl select-none";
+      "inline-flex items-center justify-center whitespace-nowrap font-medium transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed disabled:pointer-events-none rounded-xl select-none";
 
     const variantStyles = {
       primary:
-        "bg-navy-900 text-white hover:bg-navy-800 active:bg-navy-950 focus:ring-navy-700 shadow-sm hover:shadow",
+        "bg-navy-900 text-white hover:bg-navy-800 active:bg-navy-950 focus-visible:ring-navy-700 shadow-sm hover:shadow",
       teal:
-        "bg-teal-600 text-white hover:bg-teal-500 active:bg-teal-700 focus:ring-teal-400 shadow-sm hover:shadow hover:shadow-teal-500/20",
+        "bg-teal-600 text-white hover:bg-teal-500 active:bg-teal-700 focus-visible:ring-teal-400 shadow-sm hover:shadow hover:shadow-teal-500/20",
       secondary:
-        "bg-navy-50 text-navy-800 hover:bg-navy-100 active:bg-navy-200 focus:ring-navy-300 border border-navy-100",
+        "bg-slate-100 text-navy-900 hover:bg-slate-200 active:bg-slate-300 focus-visible:ring-navy-400 border border-slate-300 shadow-xs",
       outline:
-        "border border-slate-200 bg-white text-navy-900 hover:bg-slate-50 active:bg-slate-100 focus:ring-teal-500 shadow-xs",
+        "border border-slate-300 bg-transparent text-navy-900 hover:bg-slate-100 hover:border-slate-400 active:bg-slate-200 focus-visible:ring-teal-500 shadow-xs",
       ghost:
-        "text-slate-600 hover:text-navy-900 hover:bg-slate-100/80 active:bg-slate-200 focus:ring-slate-300",
+        "bg-transparent text-slate-700 hover:text-navy-900 hover:bg-slate-100 active:bg-slate-200 focus-visible:ring-slate-400",
       danger:
-        "bg-rose-600 text-white hover:bg-rose-500 active:bg-rose-700 focus:ring-rose-400",
+        "bg-rose-600 text-white hover:bg-rose-500 active:bg-rose-700 focus-visible:ring-rose-400",
     };
 
     const sizeStyles = {
@@ -49,11 +49,25 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       lg: "text-base px-6 py-3.5 gap-2.5 font-semibold",
     };
 
+    // Guard against light-text overrides paired with an opaque white background
+    const hasLightTextOverride =
+      typeof className === "string" &&
+      /\btext-(white|slate-[123]00|zinc-[123]00|neutral-[123]00)\b/.test(className) &&
+      !/\bbg-(navy|slate-9|slate-8|slate-7|teal|rose|emerald|amber|black|transparent|white\/\d+)/.test(
+        className
+      );
+
     return (
       <button
         ref={ref}
         disabled={disabled || isLoading}
-        className={cn(baseStyles, variantStyles[variant], sizeStyles[size], className)}
+        className={cn(
+          baseStyles,
+          variantStyles[variant],
+          sizeStyles[size],
+          className,
+          hasLightTextOverride && "bg-transparent hover:bg-white/10"
+        )}
         {...props}
       >
         {isLoading && <Loader2 className="w-4 h-4 animate-spin shrink-0" />}

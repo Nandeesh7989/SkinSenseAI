@@ -113,13 +113,30 @@ class StartAnalysisRequest(BaseModel):
     image_id: str
     user_id: Optional[str] = "demo_user"
     questionnaire_baseline: Optional[Dict[str, Any]] = None
+    debug: Optional[bool] = False
 
 class StartAnalysisResponse(BaseModel):
     analysis_id: str
     status: str = "completed"
     analysis_status: Optional[str] = None
     analysis_method: Optional[str] = None
+    model_status: Optional[str] = None
+    model_version: Optional[str] = None
     analysis_version: Optional[str] = None
+    image_quality: Optional[Any] = None
+    face_detected: Optional[bool] = None
+    skin_mask_valid: Optional[bool] = None
+    skin_coverage: Optional[float] = None
+    skin_type: Optional[Dict[str, Any]] = None
+    skin_type_confidence: Optional[float] = None
+    concerns: Optional[List[Dict[str, Any]]] = None
+    regional_analysis: Optional[Dict[str, Any]] = None
+    gradcam: Optional[Dict[str, Any]] = None
+    gradcam_status: Optional[str] = None
+    fallback_code: Optional[str] = None
+    fallback_reason: Optional[str] = None
+    timestamp: Optional[str] = None
+    debug_visuals: Optional[Dict[str, str]] = None
     results: Optional[Dict[str, float]] = None
     record: Optional[Dict[str, Any]] = None
 
@@ -260,6 +277,8 @@ class IngredientConflictNoticeSchema(BaseModel):
     title: str
     involved_ingredients: List[str]
     severity: str
+    why_it_matters: Optional[str] = None
+    how_to_use_safely: List[str] = []
     guidance: str
 
 class MatchIngredientsRequest(BaseModel):

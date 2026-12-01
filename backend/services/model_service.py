@@ -19,6 +19,7 @@ from cv_pipeline import (
     _encode_bgr_to_data_url,
     run_cv_skin_pipeline,
 )
+from services.gradcam_service import generate_masked_gradcam
 
 logger = logging.getLogger("skinsense.model_service")
 
@@ -37,6 +38,7 @@ class SkinAnalysisModelService:
         self.model_available = False
         self.model_status = "unavailable"
         self.model_format: Optional[str] = None
+        self.fallback_code: Optional[str] = None
         self.fallback_reason: Optional[str] = None
         self.model = None
         self.model_name = "OpenCV-Regional-CV-v2"
@@ -57,6 +59,7 @@ class SkinAnalysisModelService:
         if not weight_files:
             self.model_available = False
             self.model_status = "unavailable"
+            self.fallback_code = "MODEL_UNAVAILABLE"
             self.fallback_reason = "No trained ML model weight file found; operating with OpenCV CV baseline."
             self.model_name = "OpenCV-Regional-CV-v2"
             logger.info("[ModelService] Missing model file in repository; activating CV_BASELINE.")
@@ -98,6 +101,7 @@ class SkinAnalysisModelService:
             self.model = None
             self.model_available = False
             self.model_status = "unavailable"
+            self.fallback_code = "MODEL_LOAD_ERROR"
             self.fallback_reason = "Trained ML model could not be loaded; using OpenCV CV baseline."
             self.model_name = "OpenCV-Regional-CV-v2"
 
@@ -124,24 +128,40 @@ class SkinAnalysisModelService:
         self,
         image_bgr: np.ndarray,
         questionnaire_data: Optional[Dict[str, Any]] = None,
+        include_debug: bool = False,
     ) -> Dict[str, Any]:
         """
-        Executes full skin analysis:
-        1. Runs OpenCV quality validation, face detection, alignment, skin segmentation & regional CV.
-        2. If image is invalid, refuses to fabricate scores (returns INVALID_IMAGE / NONE).
-        3. If trained ML model is loaded & valid, executes ML inference and validates outputs;
-           on invalid output or absence, returns transparent CV_BASELINE results.
+        Executes full skin-masked analysis:
+        1. Runs face detection, quality validation, face alignment, facial landmarks & skin segmentation.
+        2. If invalid (NO_FACE, MULTIPLE_FACES, LOW_IMAGE_QUALITY, INSUFFICIENT_SKIN_REGION),
+           refuses to fabricate scores or Grad-CAM.
+        3. Feeds ONLY the masked facial skin tensor (`_skin_only_filter_bgr`) into ML inference
+           when a trained model is loaded, and computes skin-masked Grad-CAM.
+        4. Strips internal ndarray handles before returning clean serializable dict.
         """
-        cv_result = run_cv_skin_pipeline(image_bgr, questionnaire_data=questionnaire_data)
+        cv_result = run_cv_skin_pipeline(
+            image_bgr,
+            questionnaire_data=questionnaire_data,
+            include_debug=include_debug,
+        )
 
-        # If image failed quality / face detection, NEVER force ML or CV skin classification
+        # Pop transient ndarray handles so JSON/DB serialization never encounters numpy arrays
+        aligned_face = cv_result.pop("_aligned_face_bgr", None)
+        skin_only_filter = cv_result.pop("_skin_only_filter_bgr", None)
+        skin_only_visual = cv_result.pop("_skin_only_visual_bgr", None)
+        skin_mask = cv_result.pop("_skin_mask", None)
+
+        # If image failed quality / face detection / skin coverage, NEVER force ML or CV classification
         if cv_result["analysis_status"] == "INVALID_IMAGE":
-            logger.warning("[ModelService] Analysis rejected due to insufficient image quality or face visibility.")
+            logger.warning(f"[ModelService] Analysis rejected: {cv_result.get('fallback_code')}")
             return cv_result
 
         if self.model_available and self.model is not None:
             try:
-                ml_scores = self._run_ml_inference(image_bgr)
+                ml_input = skin_only_filter if skin_only_filter is not None else (
+                    skin_only_visual if skin_only_visual is not None else aligned_face
+                )
+                ml_scores = self._run_ml_inference(ml_input)
                 if ml_scores is not None:
                     cv_result["scores"] = ml_scores
                     cv_result["analysis_method"] = "ML_MODEL"
@@ -149,15 +169,46 @@ class SkinAnalysisModelService:
                     cv_result["fallback_reason"] = None
                     cv_result["feature_availability"]["ml_skin_type_model"] = True
                     cv_result["feature_availability"]["ml_concern_model"] = True
+
+                    # Recompute skin-masked Grad-CAM with loaded ML model on masked skin input
+                    if aligned_face is not None and ml_input is not None and skin_mask is not None:
+                        gc = generate_masked_gradcam(
+                            aligned_face_bgr=aligned_face,
+                            skin_only_filter_bgr=ml_input,
+                            skin_mask=skin_mask,
+                            scores=ml_scores,
+                            ml_model=self.model,
+                            model_format=self.model_format,
+                            include_debug=include_debug,
+                        )
+                        cv_result["gradcam"] = {
+                            "gradcam_status": gc["gradcam_status"],
+                            "method": gc["method"],
+                            "heatmap_data_url": gc["heatmap_data_url"],
+                            "outside_mask_max_activation": gc["outside_mask_max_activation"],
+                            "skin_activation_coverage": gc["skin_activation_coverage"],
+                        }
+                        cv_result["gradcam_status"] = gc["gradcam_status"]
+                        cv_result["overlay_data_url"] = gc["heatmap_data_url"]
+                        if include_debug and cv_result.get("debug_visuals") is not None:
+                            cv_result["debug_visuals"].update(gc.get("debug_visuals") or {})
+
                     avg_conf = int(round(np.mean([c["confidence"] for c in cv_result["concerns"]]) if cv_result["concerns"] else 70))
-                    cv_result["analysis_status"] = "LOW_CONFIDENCE" if avg_conf < 55 else "SUCCESS"
+                    is_low = avg_conf < 55
+                    cv_result["analysis_status"] = "LOW_CONFIDENCE" if is_low else "SUCCESS"
+                    cv_result["fallback_code"] = "LOW_CONFIDENCE" if is_low else None
                     return cv_result
             except Exception as exc:
                 logger.error(f"[ModelService] ML inference failed: {type(exc).__name__}: {exc}")
+                cv_result["fallback_code"] = "INFERENCE_ERROR"
+                cv_result["model_status"] = "inference_error"
                 cv_result["fallback_reason"] = "ML inference failed at runtime; fell back to OpenCV CV baseline."
+                return cv_result
 
-        # Explicit CV baseline metadata
+        # Explicit CV baseline metadata (preserve MODEL_LOAD_ERROR if model failed to load)
         cv_result["model_status"] = self.model_status
+        if getattr(self, "fallback_code", None) == "MODEL_LOAD_ERROR":
+            cv_result["fallback_code"] = "MODEL_LOAD_ERROR"
         cv_result["fallback_reason"] = self.fallback_reason or cv_result.get("fallback_reason")
         return cv_result
 

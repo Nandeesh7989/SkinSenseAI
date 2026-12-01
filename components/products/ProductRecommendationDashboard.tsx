@@ -1479,7 +1479,7 @@ export function ProductRecommendationDashboard() {
 
       {/* 10. Final Call to Action Handshake to Phase 7 */}
       <div className="pt-8 pb-12 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-4">
-        <Link href="/recommendations/ingredients">
+        <Link href="/recommendations">
           <Button variant="outline" size="md" className="flex items-center gap-2">
             <span>← Review Matched Ingredients (Phase 5)</span>
           </Button>

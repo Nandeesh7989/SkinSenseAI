@@ -863,7 +863,7 @@ def get_step_replacement_alternatives(
     from services.product_recommendation_service import calculate_factor_scores, compute_match_tier
     alternatives = []
     for prod in category_products:
-        factors = calculate_factor_scores(
+        factors, _ = calculate_factor_scores(
             product=prod,
             skin_type=skin_type,
             sensitivity=sensitivity,

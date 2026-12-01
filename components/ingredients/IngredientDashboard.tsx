@@ -342,42 +342,102 @@ export function IngredientDashboard() {
           2. INGREDIENT CONFLICT & INTERACTION GUIDE (Section 8)
           ======================================================================== */}
       {matchSession.conflicts && matchSession.conflicts.length > 0 && (
-        <Card className="p-5 sm:p-6 bg-amber-50/80 border border-amber-200 rounded-3xl space-y-3 animate-fadeIn">
-          <div className="flex items-center justify-between">
+        <Card className="p-5 sm:p-6 bg-amber-50/70 border border-amber-200 rounded-3xl space-y-4 animate-fadeIn">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-bold text-sm sm:text-base text-amber-950 flex items-center gap-2">
               <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0" />
-              <span>Routine Conflict & Interaction Advisories ({matchSession.conflicts.length})</span>
+              <span>Routine Conflict &amp; Interaction Advisories ({matchSession.conflicts.length})</span>
             </h3>
-            <span className="text-[11px] font-semibold text-amber-800 bg-amber-100/70 px-2.5 py-0.5 rounded-full border border-amber-300">
+            <span
+              role="status"
+              className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-teal-900 bg-teal-50 px-3 py-1 rounded-full border border-teal-200 pointer-events-none select-none"
+            >
+              <span aria-hidden="true" className="text-teal-700 font-bold">✓</span>
               Actionable Guidance
             </span>
           </div>
 
-          <p className="text-xs text-amber-800 leading-relaxed">
-            SkinSense AI detects potential chemical and barrier conflicts before you formulate your routine. Instead of strictly avoiding these ingredients, consider separating their application or introducing them gradually:
-          </p>
+          <div
+            className={`grid grid-cols-1 ${
+              matchSession.conflicts.length > 1 ? "md:grid-cols-2" : ""
+            } gap-4`}
+          >
+            {matchSession.conflicts.map((conf, idx) => {
+              const ingredientsList =
+                conf.involved_ingredients && conf.involved_ingredients.length > 0
+                  ? conf.involved_ingredients
+                  : [conf.title];
+              const whyText =
+                conf.why_it_matters ||
+                "Using these together may cause dryness, redness, or irritation.";
+              const safeSteps =
+                conf.how_to_use_safely && conf.how_to_use_safely.length > 0
+                  ? conf.how_to_use_safely.slice(0, 3)
+                  : [
+                      "Use them on alternate nights.",
+                      "Apply moisturizer after treatment.",
+                      "Stop or reduce use if irritation occurs.",
+                    ];
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-            {matchSession.conflicts.map((conf, idx) => (
-              <div
-                key={idx}
-                className="p-3.5 rounded-xl bg-white border border-amber-200/90 shadow-xs space-y-1.5 text-xs text-slate-700"
-              >
-                <div className="flex items-center justify-between font-bold text-navy-900">
-                  <span className="flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                    {conf.title}
-                  </span>
-                  <span className="text-[10px] uppercase font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded">
-                    {conf.severity}
-                  </span>
+              return (
+                <div
+                  key={idx}
+                  className="p-4 sm:p-5 rounded-2xl bg-white border border-amber-200 shadow-xs space-y-3.5 text-xs text-slate-700"
+                >
+                  {/* 1. Conflict (most prominent) */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-800">
+                        <span aria-hidden="true">⚠️</span>
+                        Conflict
+                      </span>
+                      <span className="text-[10px] uppercase font-bold tracking-wide text-amber-900 bg-amber-100 px-2 py-0.5 rounded-md border border-amber-200">
+                        {conf.severity}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      {ingredientsList.map((ing, i) => (
+                        <React.Fragment key={ing + i}>
+                          {i > 0 && (
+                            <span className="text-sm font-extrabold text-amber-600 px-0.5">+</span>
+                          )}
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-300 text-navy-900 font-bold text-xs sm:text-sm">
+                            {ing}
+                          </span>
+                        </React.Fragment>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 2. Why It Matters */}
+                  <div className="pt-3 border-t border-slate-100 space-y-1">
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-navy-900">
+                      <Info className="w-3.5 h-3.5 text-sky-600 flex-shrink-0" />
+                      <span>Why It Matters</span>
+                    </div>
+                    <p className="text-slate-700 leading-relaxed text-xs pl-5">
+                      {whyText}
+                    </p>
+                  </div>
+
+                  {/* 3. How to Use Safely */}
+                  <div className="pt-3 border-t border-slate-100 space-y-1.5">
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-900">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
+                      <span>How to Use Safely</span>
+                    </div>
+                    <ol className="list-decimal list-inside space-y-1 text-slate-700 text-xs pl-5">
+                      {safeSteps.map((step, sIdx) => (
+                        <li key={sIdx} className="leading-snug">
+                          {step}
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
                 </div>
-                <p className="text-slate-600 leading-relaxed text-[11px]">{conf.guidance}</p>
-                <div className="text-[10px] text-slate-400 font-medium">
-                  Involved: {conf.involved_ingredients.join(" • ")}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </Card>
       )}

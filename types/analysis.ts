@@ -106,7 +106,14 @@ export interface SkinAnalysisRecord {
   analysisStatus: "SUCCESS" | "PARTIAL" | "LOW_CONFIDENCE" | "MODEL_UNAVAILABLE" | "INVALID_IMAGE";
   analysisMethod: "ML_MODEL" | "CV_BASELINE" | "USER_INPUT_ONLY" | "NONE";
   analysisVersion: string;
+  modelStatus?: string;
+  faceDetected?: boolean;
+  skinMaskValid?: boolean;
+  skinCoverage?: number;
+  gradcamStatus?: string;
+  fallbackCode?: string | null;
   fallbackReason?: string | null;
+  debugVisuals?: Record<string, string> | null;
   modelInfo: ModelInfo;
   imageQuality?: any;
   featureAvailability?: FeatureAvailabilityMap;

@@ -342,7 +342,8 @@ def detect_ingredient_conflicts(
 ) -> List[Dict[str, Any]]:
     """
     Identifies potential negative active interactions between matched ingredients.
-    Flags multiple exfoliants, sensitizing pairings, and routine overlap.
+    Produces concise, scannable conflict notices (why_it_matters + how_to_use_safely)
+    while preserving backward-compatible title/guidance fields.
     """
     conflicts: List[Dict[str, Any]] = []
     active_ids = {item["ingredient_id"] for item in matched_items if item["priority_level"] in ["highly_compatible", "compatible"]}
@@ -351,34 +352,44 @@ def detect_ingredient_conflicts(
     exfoliants = [item for item in matched_items if "exfoliating" in item.get("compatibility_tags", []) and item["priority_level"] != "low_compatibility"]
     if len(exfoliants) >= 2:
         names = [e["name"] for e in exfoliants]
+        why = "Using both together may cause dryness, redness, or irritation."
+        steps = [
+            "Use them on alternate nights.",
+            "Apply a gentle moisturizer after treatment.",
+            "Stop or reduce use if irritation occurs.",
+        ]
         conflicts.append({
             "type": "multiple_exfoliants",
-            "title": "Multiple Exfoliating Acids Detected",
+            "title": " + ".join(names),
             "involved_ingredients": names,
             "severity": "moderate" if sensitivity != "high" else "caution",
-            "guidance": (
-                f"Your matches include multiple chemical exfoliants ({', '.join(names)}). "
-                "Do NOT apply these together in the same session. Separate into different days or alternate AM/PM "
-                "to prevent barrier disruption."
-            ),
+            "why_it_matters": why,
+            "how_to_use_safely": steps,
+            "guidance": f"{why} {' '.join(steps)}",
         })
 
     # Rule 2: Strong Exfoliant + High Sensitivity
     if sensitivity == "high":
         for item in matched_items:
             if item["priority_level"] == "use_with_caution" and "potent_exfoliant" in item.get("compatibility_tags", []):
+                why = "Strong exfoliating acids can sting or stress sensitive skin barriers."
+                steps = [
+                    "Start once a week with a pea-sized amount.",
+                    "Apply hydrating moisturizer before or right after.",
+                    "Pause use if redness or tightness appears.",
+                ]
                 conflicts.append({
                     "type": "potent_active_high_sensitivity",
-                    "title": f"High Sensitivity Advisory: {item['name']}",
+                    "title": f"{item['name']} + Sensitive Skin",
                     "involved_ingredients": [item["name"]],
                     "severity": "caution",
-                    "guidance": (
-                        f"Due to your reported high skin sensitivity, {item['name']} should be approached with caution. "
-                        "Prioritize barrier-repair hydrators (Ceramides, Panthenol) before introducing strong acids."
-                    ),
+                    "why_it_matters": why,
+                    "how_to_use_safely": steps,
+                    "guidance": f"{why} {' '.join(steps)}",
                 })
 
     # Rule 3: Known Specific Incompatibilities from Knowledge Base
+    exfoliant_names_set = set(e["name"] for e in exfoliants) if len(exfoliants) >= 2 else set()
     for item in matched_items:
         ing_conflicts = item.get("conflicts", [])
         for conf in ing_conflicts:
@@ -386,16 +397,25 @@ def detect_ingredient_conflicts(
             if target_id in active_ids:
                 target_item = next((i for i in matched_items if i["ingredient_id"] == target_id), None)
                 target_name = target_item["name"] if target_item else "Active"
-                # Prevent duplicate pairwise conflict notices
+                # Prevent duplicate pairwise conflict notices or overlap with Rule 1 exfoliant notice
                 pair_key = tuple(sorted([item["name"], target_name]))
-                already_flagged = any(c.get("pair_key") == pair_key for c in conflicts)
+                covered_by_exfoliant = bool(exfoliant_names_set and {item["name"], target_name}.issubset(exfoliant_names_set))
+                already_flagged = covered_by_exfoliant or any(c.get("pair_key") == pair_key for c in conflicts)
                 if not already_flagged:
+                    why = "Layering these actives together can increase skin irritation or weaken the moisture barrier."
+                    steps = [
+                        "Separate them by morning and evening, or use on alternate nights.",
+                        "Follow with a soothing barrier moisturizer.",
+                        "Reduce frequency if stinging or dryness occurs.",
+                    ]
                     conflicts.append({
                         "type": "pairwise_active_interaction",
-                        "title": f"Pairing Note: {item['name']} + {target_name}",
+                        "title": f"{item['name']} + {target_name}",
                         "involved_ingredients": [item["name"], target_name],
                         "severity": "informational",
-                        "guidance": conf.get("description", "Consider alternating application times or spacing between morning and evening."),
+                        "why_it_matters": why,
+                        "how_to_use_safely": steps,
+                        "guidance": conf.get("description") or f"{why} {' '.join(steps)}",
                         "pair_key": pair_key,
                     })
 

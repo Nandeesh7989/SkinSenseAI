@@ -262,14 +262,15 @@ def calculate_factor_scores(
     prioritized_concerns: List[Dict[str, Any]],
     matched_ingredient_ids: List[str],
     caution_ingredient_ids: List[str],
-    ai_scores: Dict[str, float],
-    is_image_backed: bool,
+    ai_scores: Optional[Dict[str, float]] = None,
+    is_image_backed: bool = False,
     user_budget_inr: Optional[float] = None,
     fragrance_free_pref: bool = False,
     cruelty_free_pref: bool = False,
     feedback_status: str = "",
 ) -> Tuple[Dict[str, float], List[str]]:
     """Calculates normalized factor scores across all 7 dimensions."""
+    ai_scores = ai_scores or {}
     # 1. Ingredient Match (30%)
     product_ing_ids = set(product.get("ingredient_ids", []))
     matched_set = set(matched_ingredient_ids)
