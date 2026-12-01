@@ -148,6 +148,17 @@ class SkinAnalysisModel(Base):
     metrics_json = Column(Text, nullable=True)
     recommendations_summary = Column(Text, nullable=True)
     overall_confidence = Column(Float, default=0.0)
+    skin_type = Column(String(64), nullable=True)
+    skin_type_confidence = Column(Float, nullable=True)
+    regional_signals_json = Column(Text, nullable=True)
+    features_json = Column(Text, nullable=True)
+    image_quality_json = Column(Text, nullable=True)
+    analysis_status = Column(String(40), default="PARTIAL", nullable=False)
+    analysis_method = Column(String(40), default="CV_BASELINE", nullable=False)
+    model_name = Column(String(128), nullable=True)
+    model_version = Column(String(32), default="cv_v2", nullable=False)
+    fallback_reason = Column(Text, nullable=True)
+    feedback_json = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     user = relationship("UserModel", back_populates="analyses")
@@ -168,6 +179,38 @@ class SkinAnalysisModel(Base):
     def metrics(self, value):
         self.metrics_json = json.dumps(value) if value is not None else "{}"
 
+    @property
+    def regional_signals(self):
+        return json.loads(self.regional_signals_json) if self.regional_signals_json else {}
+
+    @regional_signals.setter
+    def regional_signals(self, value):
+        self.regional_signals_json = json.dumps(value) if value is not None else "{}"
+
+    @property
+    def features(self):
+        return json.loads(self.features_json) if self.features_json else {}
+
+    @features.setter
+    def features(self, value):
+        self.features_json = json.dumps(value) if value is not None else "{}"
+
+    @property
+    def image_quality(self):
+        return json.loads(self.image_quality_json) if self.image_quality_json else {}
+
+    @image_quality.setter
+    def image_quality(self, value):
+        self.image_quality_json = json.dumps(value) if value is not None else "{}"
+
+    @property
+    def feedback(self):
+        return json.loads(self.feedback_json) if self.feedback_json else None
+
+    @feedback.setter
+    def feedback(self, value):
+        self.feedback_json = json.dumps(value) if value is not None else None
+
     def to_dict(self):
         return {
             "id": self.id,
@@ -177,6 +220,17 @@ class SkinAnalysisModel(Base):
             "processed_image_url": self.processed_image_url,
             "concerns": self.concerns,
             "metrics": self.metrics,
+            "skin_type": self.skin_type,
+            "skin_type_confidence": self.skin_type_confidence,
+            "regional_signals": self.regional_signals,
+            "features": self.features,
+            "image_quality": self.image_quality,
+            "analysis_status": self.analysis_status,
+            "analysis_method": self.analysis_method,
+            "model_name": self.model_name,
+            "model_version": self.model_version,
+            "fallback_reason": self.fallback_reason,
+            "feedback": self.feedback,
             "recommendations_summary": self.recommendations_summary,
             "overall_confidence": self.overall_confidence,
             "created_at": self.created_at.isoformat() if self.created_at else None,

@@ -50,7 +50,36 @@ def get_db():
 
 
 def init_db():
-    """Initializes database schema and tables."""
+    """Initializes database schema, tables, and safe column migrations for existing SQLite DBs."""
     import db.models  # Ensure all models are registered with Base.metadata
+    from sqlalchemy import text
+
     Base.metadata.create_all(bind=engine)
-    print(f"[DB] SQLite database initialized successfully at: {DATABASE_URL}")
+
+    # Safely add new cv_v2 columns to existing skin_analysis_records table if upgrading in-place
+    if DATABASE_URL.startswith("sqlite"):
+        new_cols = {
+            "skin_type": "VARCHAR(64)",
+            "skin_type_confidence": "FLOAT",
+            "regional_signals_json": "TEXT",
+            "features_json": "TEXT",
+            "image_quality_json": "TEXT",
+            "analysis_status": "VARCHAR(40) DEFAULT 'PARTIAL'",
+            "analysis_method": "VARCHAR(40) DEFAULT 'CV_BASELINE'",
+            "model_name": "VARCHAR(128)",
+            "model_version": "VARCHAR(32) DEFAULT 'cv_v2'",
+            "fallback_reason": "TEXT",
+            "feedback_json": "TEXT",
+        }
+        try:
+            with engine.connect() as conn:
+                res = conn.execute(text("PRAGMA table_info(skin_analysis_records)"))
+                existing_cols = {row[1] for row in res.fetchall()}
+                for col_name, col_type in new_cols.items():
+                    if col_name not in existing_cols:
+                        conn.execute(text(f"ALTER TABLE skin_analysis_records ADD COLUMN {col_name} {col_type}"))
+                conn.commit()
+        except Exception as e:
+            print(f"[DB] Column migration notice: {e}")
+
+    print(f"[DB] Database initialized successfully at: {DATABASE_URL}")

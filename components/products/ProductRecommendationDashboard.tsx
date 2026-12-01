@@ -38,6 +38,7 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { DisclaimerBanner } from "@/components/ui/DisclaimerBanner";
+import { getCurrentUser } from "@/lib/auth/auth-service";
 import {
   generateProductRecommendations,
   getLatestProductRecommendations,
@@ -99,11 +100,13 @@ export function ProductRecommendationDashboard() {
       setLoading(true);
       setError(null);
       try {
+        const activeUser = getCurrentUser();
+        const uid = activeUser?.id || "demo_user";
         const data = await generateProductRecommendations(
           queryPersonalizationId || undefined,
           queryIngredientMatchId || undefined,
           undefined,
-          "demo_user"
+          uid
         );
         if (isMounted) {
           setSession(data);
@@ -130,6 +133,7 @@ export function ProductRecommendationDashboard() {
   const handleRefresh = async () => {
     setRefreshing(true);
     try {
+      const uid = getCurrentUser()?.id || "demo_user";
       const data = await generateProductRecommendations(
         queryPersonalizationId || undefined,
         queryIngredientMatchId || undefined,
@@ -139,7 +143,7 @@ export function ProductRecommendationDashboard() {
           cruelty_free: crueltyFreeOnly,
           non_comedogenic: nonComedogenicOnly,
         },
-        "demo_user"
+        uid
       );
       setSession(data);
     } catch (err: any) {
@@ -375,7 +379,7 @@ export function ProductRecommendationDashboard() {
         <div className="mt-6 pt-5 border-t border-white/10 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-300">
           <div className="flex items-center gap-2">
             <span className="font-semibold text-teal-300">Scoring Formula:</span>
-            <span>Active Matches (35%) + Concerns (25%) + Skin Type (15%) + Sensitivity (10%) + Prefs & Reviews (15%)</span>
+            <span>Ingredients (30%) + Concerns (25%) + Skin Type (15%) + Image Signals (10%) + Compatibility (10%) + Prefs & Quality (10%)</span>
           </div>
           <div className="flex items-center gap-2 text-slate-400">
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
@@ -383,6 +387,53 @@ export function ProductRecommendationDashboard() {
           </div>
         </div>
       </div>
+
+      {/* Conservative Fallback Notice when visual analysis is unavailable */}
+      {session.fallback_notice && (
+        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-3">
+          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <div>
+            <span className="font-bold block">Conservative Recommendation Fallback Active</span>
+            <span>{session.fallback_notice}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Image-to-Recommendation Traceability Chain */}
+      {session.traceability && (
+        <Card className="p-4 bg-white border border-slate-200/90 space-y-2 text-xs">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <span className="font-bold text-navy-900 uppercase tracking-wider text-[11px]">
+              Image-to-Recommendation Traceability
+            </span>
+            <span className="text-[11px] text-slate-500">
+              Evaluated {session.total_products_evaluated} • Eligible {session.total_products_matched} ({session.traceability.filtered_out_count ?? 0} filtered out)
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-[11px]">
+            <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-medium">
+              Visual Signals:{" "}
+              {session.traceability.detected_visual_signals && session.traceability.detected_visual_signals.length > 0
+                ? session.traceability.detected_visual_signals
+                    .map((s) => `${s.signal.replace(/_/g, " ")} (${Math.round(s.score * 100)}%)`)
+                    .join(", ")
+                : "None (Preference-only)"}
+            </span>
+            <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
+            <span className="px-2.5 py-1 rounded-lg bg-teal-50 text-teal-800 font-medium capitalize">
+              Skin Type: {session.traceability.detected_skin_type || session.skin_type}
+            </span>
+            {session.traceability.hard_filters_applied && session.traceability.hard_filters_applied.length > 0 && (
+              <>
+                <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
+                <span className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-800 font-medium">
+                  Filters: {session.traceability.hard_filters_applied.join(" • ")}
+                </span>
+              </>
+            )}
+          </div>
+        </Card>
+      )}
 
       {/* 2. Medical Safety Disclaimer Banner */}
       <DisclaimerBanner>
@@ -968,16 +1019,25 @@ export function ProductRecommendationDashboard() {
 
                               <div>
                                 <div className="flex justify-between text-[11px] text-slate-600 mb-0.5">
-                                  <span>Sensitivity Match (10%)</span>
+                                  <span>Compatibility Match (10%)</span>
                                   <span className="font-bold">
-                                    {Math.round(product.factor_scores.sensitivity_match * 100)}%
+                                    {Math.round(
+                                      (product.factor_scores.ingredient_compatibility ??
+                                        product.factor_scores.sensitivity_match ??
+                                        0.8) * 100
+                                    )}
+                                    %
                                   </span>
                                 </div>
                                 <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
                                   <div
                                     className="h-full bg-emerald-500 rounded-full"
                                     style={{
-                                      width: `${product.factor_scores.sensitivity_match * 100}%`,
+                                      width: `${
+                                        (product.factor_scores.ingredient_compatibility ??
+                                          product.factor_scores.sensitivity_match ??
+                                          0.8) * 100
+                                      }%`,
                                     }}
                                   ></div>
                                 </div>

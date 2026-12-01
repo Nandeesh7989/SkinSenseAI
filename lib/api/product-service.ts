@@ -6,20 +6,38 @@ import {
   SavedProductItem,
   ProductFilterOptions,
 } from "@/types/product";
+import { getAuthToken } from "@/lib/auth/auth-service";
+import { getLocalAnalysisRecords } from "@/lib/api/analysis-service";
 import { getLatestPersonalizedProfile } from "@/lib/api/personalization-service";
 import { getLatestIngredientMatch } from "@/lib/api/ingredient-service";
+import { getUserProfile } from "@/lib/api/profile-service";
 
 const STORAGE_KEY_RECOMMENDATIONS = "skinsense_product_recommendations";
 const STORAGE_KEY_LATEST_REC = "skinsense_latest_product_recommendation";
 const STORAGE_KEY_SAVED_PRODUCTS = "skinsense_saved_products";
 
 function getApiBaseUrl(): string {
-  const envUrl =
-    process.env.NEXT_PUBLIC_API_BASE_URL ||
-    (process.env.NEXT_PUBLIC_BACKEND_API_URL
-      ? `${process.env.NEXT_PUBLIC_BACKEND_API_URL.replace(/\/+$/, "")}/api/v1`
-      : "http://localhost:8000/api/v1");
-  return envUrl.replace(/\/+$/, "");
+  if (process.env.NEXT_PUBLIC_API_BASE_URL) {
+    return process.env.NEXT_PUBLIC_API_BASE_URL.replace(/\/+$/, "");
+  }
+  if (process.env.NEXT_PUBLIC_BACKEND_API_URL) {
+    const base = process.env.NEXT_PUBLIC_BACKEND_API_URL.replace(/\/+$/, "");
+    return base.endsWith("/api/v1") ? base : `${base}/api/v1`;
+  }
+  if (typeof window !== "undefined") {
+    const origin = window.location.origin;
+    if (!origin.includes("localhost") && !origin.includes("127.0.0.1")) {
+      return `${origin}/api/v1`;
+    }
+  }
+  return "http://localhost:8000/api/v1";
+}
+
+function getAuthHeaders(): Record<string, string> {
+  const token = getAuthToken();
+  return token
+    ? { "Content-Type": "application/json", Authorization: `Bearer ${token}` }
+    : { "Content-Type": "application/json" };
 }
 
 // Fallback catalog of products for offline or immediate client evaluation
@@ -286,21 +304,161 @@ export const FALLBACK_PRODUCTS: Product[] = [
     description: "Soothing hydration mist formulated with pure Centella, Green Tea polyphenols, and Sodium PCA to calm reactive flushing and replenish moisture.",
     image_url: "https://images.unsplash.com/photo-1608248597359-00989d5f57ef?auto=format&fit=crop&w=600&q=80",
     product_url: "https://suganda.co/products/centella-green-tea-toner",
-    price: 600.0,
+    price: 499.0,
     currency: "INR",
     rating: 4.6,
     review_count: 980,
     availability: "In Stock",
-    skin_types: ["sensitive", "dry", "combination", "normal"],
+    skin_types: ["sensitive", "dry", "normal", "combination"],
     concerns: ["redness", "sensitivity", "dryness"],
-    ingredients: ["Centella Asiatica", "Camellia Sinensis (Green Tea)", "Panthenol", "Sodium PCA", "Glycerin"],
-    ingredient_ids: ["ing_centella_asiatica", "ing_panthenol", "ing_glycerin"],
+    ingredients: ["Centella Asiatica", "Panthenol", "Allantoin", "Glycerin"],
+    ingredient_ids: ["ing_centella_asiatica", "ing_panthenol", "ing_allantoin", "ing_glycerin"],
     ingredient_categories: ["Soothing & Barrier", "Hydration / Barrier"],
     sensitivity_level: "low",
     fragrance_free: true,
     non_comedogenic: true,
     cruelty_free: true,
-    product_tags: ["calming_mist", "antioxidant", "redness_relief"],
+    product_tags: ["calming", "soothing", "cica", "hydrating"],
+    source: "Verified Skincare Database",
+    data_source_type: "verified",
+  },
+  {
+    id: "prod_plum_green_tea_gel",
+    name: "Green Tea Oil-Free Mattifying Moisturizer",
+    brand: "Plum",
+    category: "Moisturizer",
+    routine_step: "moisturizer",
+    routine_time: ["AM", "PM"],
+    description: "Featherlight gel-emulsion with Green Tea and Niacinamide to hydrate oily and combination skin with a matte finish.",
+    image_url: "https://images.unsplash.com/photo-1556228720-195a672e8a03?auto=format&fit=crop&w=600&q=80",
+    product_url: "https://plumgoodness.com/products/green-tea-oil-free-moisturizer",
+    price: 470.0,
+    currency: "INR",
+    rating: 4.4,
+    review_count: 1760,
+    availability: "In Stock",
+    skin_types: ["oily", "combination"],
+    concerns: ["oiliness", "acne_like", "visible_pores"],
+    ingredients: ["Camellia Sinensis (Green Tea)", "Niacinamide", "Glycerin"],
+    ingredient_ids: ["ing_niacinamide", "ing_glycerin"],
+    ingredient_categories: ["Oil Control", "Tone + Oil Balance"],
+    sensitivity_level: "low",
+    fragrance_free: false,
+    non_comedogenic: true,
+    cruelty_free: true,
+    product_tags: ["oil_control", "matte_finish", "lightweight"],
+    source: "Verified Skincare Database",
+    data_source_type: "verified",
+  },
+  {
+    id: "prod_derma_co_azelaic_10",
+    name: "10% Azelaic Acid + Centella Soothing Treatment",
+    brand: "The Derma Co",
+    category: "Serum",
+    routine_step: "serum",
+    routine_time: ["AM", "PM"],
+    description: "Gentle treatment combining 10% Azelaic Acid and Centella Asiatica to visibly calm flushing redness and fade post-blemish marks.",
+    image_url: "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?auto=format&fit=crop&w=600&q=80",
+    product_url: "https://thedermaco.com/product/10-azelaic-acid-face-serum",
+    price: 699.0,
+    currency: "INR",
+    rating: 4.4,
+    review_count: 1420,
+    availability: "In Stock",
+    skin_types: ["sensitive", "combination", "normal", "oily"],
+    concerns: ["redness", "acne_like", "dark_spots", "uneven_tone"],
+    ingredients: ["Azelaic Acid", "Centella Asiatica Extract", "Niacinamide", "Allantoin"],
+    ingredient_ids: ["ing_azelaic_acid", "ing_centella_asiatica", "ing_niacinamide", "ing_allantoin"],
+    ingredient_categories: ["Tone + Redness & Clarity", "Soothing"],
+    sensitivity_level: "low",
+    fragrance_free: true,
+    non_comedogenic: true,
+    cruelty_free: true,
+    product_tags: ["calming", "soothing", "anti_redness", "cica", "rosacea_safe"],
+    source: "Verified Skincare Database",
+    data_source_type: "verified",
+  },
+  {
+    id: "prod_minimalist_tranexamic_3",
+    name: "Tranexamic 3% + HPA Melanin Inhibitor Serum",
+    brand: "Minimalist",
+    category: "Serum",
+    routine_step: "serum",
+    routine_time: ["PM"],
+    description: "Targeted hyperpigmentation treatment with 3% Tranexamic Acid and HPA to address stubborn dark spots and uneven skin tone.",
+    image_url: "https://images.unsplash.com/photo-1608248597359-00989d5f57ef?auto=format&fit=crop&w=600&q=80",
+    product_url: "https://beminimalist.co/products/tranexamic-3-hpa",
+    price: 649.0,
+    currency: "INR",
+    rating: 4.5,
+    review_count: 1670,
+    availability: "In Stock",
+    skin_types: ["combination", "normal", "dry", "oily"],
+    concerns: ["pigmentation", "dark_spots", "uneven_tone"],
+    ingredients: ["Tranexamic Acid", "Hydroxyphenoxy Propionic Acid", "Glycerin"],
+    ingredient_ids: ["ing_tranexamic_acid", "ing_glycerin"],
+    ingredient_categories: ["Tone-Evening", "Brightening / Tone"],
+    sensitivity_level: "medium",
+    fragrance_free: true,
+    non_comedogenic: true,
+    cruelty_free: true,
+    product_tags: ["brightening", "spot_corrector", "tone_evening"],
+    source: "Verified Skincare Database",
+    data_source_type: "verified",
+  },
+  {
+    id: "prod_minimalist_gluconolactone_toner",
+    name: "PHA 3% + Bioplacenta Gentle Exfoliating Toner",
+    brand: "Minimalist",
+    category: "Toner",
+    routine_step: "toner",
+    routine_time: ["AM", "PM"],
+    description: "Mild PHA (Gluconolactone) toner that smooths rough micro-texture and gently brightens dull skin without stinging.",
+    image_url: "https://images.unsplash.com/photo-1512290900672-1f4864c20537?auto=format&fit=crop&w=600&q=80",
+    product_url: "https://beminimalist.co/products/pha-3-bioplacenta",
+    price: 499.0,
+    currency: "INR",
+    rating: 4.5,
+    review_count: 1280,
+    availability: "In Stock",
+    skin_types: ["dry", "normal", "sensitive", "combination"],
+    concerns: ["uneven_texture", "dullness", "pigmentation"],
+    ingredients: ["Gluconolactone", "Niacinamide", "Panthenol", "Glycerin"],
+    ingredient_ids: ["ing_gluconolactone", "ing_niacinamide", "ing_panthenol", "ing_glycerin"],
+    ingredient_categories: ["Gentle Surface Smoothing", "Brightening / Tone"],
+    sensitivity_level: "low",
+    fragrance_free: true,
+    non_comedogenic: true,
+    cruelty_free: true,
+    product_tags: ["pha", "texture_refining", "brightening", "gentle"],
+    source: "Verified Skincare Database",
+    data_source_type: "verified",
+  },
+  {
+    id: "prod_minimalist_squalane_oil",
+    name: "100% Plant-Derived Squalane Barrier Oil",
+    brand: "Minimalist",
+    category: "Facial Oil",
+    routine_step: "moisturizer",
+    routine_time: ["PM"],
+    description: "Pure plant-derived squalane emollient for dry, parched, and rough barriers to seal moisture overnight.",
+    image_url: "https://images.unsplash.com/photo-1598440947619-2c35fc9aa908?auto=format&fit=crop&w=600&q=80",
+    product_url: "https://beminimalist.co/products/squalane-100",
+    price: 699.0,
+    currency: "INR",
+    rating: 4.7,
+    review_count: 1390,
+    availability: "In Stock",
+    skin_types: ["dry", "sensitive", "normal"],
+    concerns: ["dryness", "uneven_texture"],
+    ingredients: ["Squalane (100% Plant-Derived)"],
+    ingredient_ids: ["ing_squalane"],
+    ingredient_categories: ["Hydration / Barrier"],
+    sensitivity_level: "low",
+    fragrance_free: true,
+    non_comedogenic: true,
+    cruelty_free: true,
+    product_tags: ["barrier_repair", "hydrating", "emollient", "rich_moisture"],
     source: "Verified Skincare Database",
     data_source_type: "verified",
   },
@@ -322,7 +480,7 @@ export async function generateProductRecommendations(
   try {
     const res = await fetch(`${apiBase}/recommendations/generate`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getAuthHeaders(),
       body: JSON.stringify({
         user_id: safeUserId,
         personalization_id: personalizationId || null,
@@ -355,7 +513,9 @@ export async function getLatestProductRecommendations(
 
   // Try backend first
   try {
-    const res = await fetch(`${apiBase}/recommendations/user/${safeUserId}`);
+    const res = await fetch(`${apiBase}/recommendations/user/${safeUserId}`, {
+      headers: getAuthHeaders(),
+    });
     if (res.ok) {
       const data = await res.json();
       if (data.recommendations && data.recommendations.length > 0) {
@@ -572,41 +732,168 @@ function generateRecommendationsLocally(
 ): ProductRecommendationSession {
   const profile = getLatestPersonalizedProfile();
   const ingredientMatch = getLatestIngredientMatch();
+  const userProfile = getUserProfile();
+  const analyses = getLocalAnalysisRecords().filter(
+    (a) => a.userId === userId || userId === "demo_user"
+  );
+  const latestAnalysis = analyses[0] || null;
 
-  const skinType = profile?.skin_type || profile?.future_recommendation_payload?.skin_profile?.skin_type || "combination";
-  const sensitivity = profile?.sensitivity || profile?.future_recommendation_payload?.skin_profile?.sensitivity || "medium";
+  const isImageBacked = Boolean(
+    latestAnalysis &&
+      latestAnalysis.analysisStatus !== "INVALID_IMAGE" &&
+      latestAnalysis.analysisMethod !== "NONE"
+  );
 
-  const topActives = ingredientMatch?.top_matches?.map((m) => m.name.toLowerCase()) || [
-    "niacinamide",
-    "ceramides",
-    "hyaluronic acid",
-  ];
+  const skinType = (
+    latestAnalysis?.userFeedback?.adjusted_skin_type ||
+    userProfile?.skinType ||
+    latestAnalysis?.skinTypeResult?.key ||
+    profile?.skin_type ||
+    "combination"
+  ).toLowerCase();
 
-  const scored: RecommendedProduct[] = FALLBACK_PRODUCTS.map((prod, idx) => {
+  const sensitivity = (
+    latestAnalysis?.userFeedback?.adjusted_sensitivity ||
+    userProfile?.sensitivity ||
+    profile?.sensitivity ||
+    "medium"
+  ).toLowerCase();
+
+  const aiScores: Record<string, number> = isImageBacked
+    ? ((latestAnalysis?.scores || {}) as unknown as Record<string, number>)
+    : {};
+
+  // Build prioritized concern list directly from real image signals + questionnaire
+  const activeConcerns = new Set<string>(userProfile?.concerns || []);
+  for (const [k, v] of Object.entries(aiScores)) {
+    if (v >= 0.42) activeConcerns.add(k);
+  }
+
+  const topActives = ingredientMatch?.top_matches?.map((m) => m.name.toLowerCase()) || [];
+  const signalTagMap: Record<string, string[]> = {
+    oiliness: ["oil_control", "sebum_control", "matte_finish", "lightweight", "oil_free", "pore_refining"],
+    dryness: ["hydrating", "barrier_repair", "rich_cream", "emollient", "rich_moisture"],
+    redness: ["calming", "soothing", "anti_redness", "cica", "rosacea_safe", "gentle"],
+    pigmentation: ["brightening", "tone_evening", "spot_corrector", "tone_protection"],
+    dark_spots: ["spot_corrector", "brightening", "tone_evening"],
+    acne_like: ["bha", "pore_clearing", "blemish_support", "oil_control", "calming"],
+    uneven_texture: ["texture_refining", "pha", "exfoliating", "pore_refining"],
+  };
+
+  const hardFiltersApplied: string[] = [];
+  if (filters?.max_price) hardFiltersApplied.push(`Budget <= INR ${filters.max_price}`);
+  if (filters?.fragrance_free || sensitivity === "high") hardFiltersApplied.push("Fragrance-free & low-irritation filter");
+  if (filters?.cruelty_free) hardFiltersApplied.push("Cruelty-free filter");
+  if (skinType === "oily" || skinType === "dry") hardFiltersApplied.push(`Compatibility check for ${skinType} skin`);
+  if (!isImageBacked) hardFiltersApplied.push("Conservative fallback filter (no reliable visual analysis)");
+
+  const eligible = FALLBACK_PRODUCTS.filter((prod) => {
+    if (filters?.category && filters.category !== "all" && prod.category.toLowerCase() !== filters.category.toLowerCase()) {
+      return false;
+    }
+    if (filters?.max_price && prod.price > filters.max_price) return false;
+    if (filters?.fragrance_free && !prod.fragrance_free) return false;
+    if (filters?.cruelty_free && !prod.cruelty_free) return false;
+    if (filters?.non_comedogenic && !prod.non_comedogenic) return false;
+    if (sensitivity === "high" && (prod.sensitivity_level === "high" || !prod.fragrance_free)) return false;
+    if (!isImageBacked && prod.sensitivity_level === "high") return false;
+    if (skinType === "oily" && prod.category === "Facial Oil" && !prod.skin_types.includes("oily")) return false;
+    if (skinType === "dry" && prod.skin_types.includes("oily") && !prod.skin_types.includes("dry") && !prod.skin_types.includes("combination")) {
+      return false;
+    }
+    return true;
+  });
+
+  const weights = isImageBacked
+    ? {
+        ingredient_match: 0.30,
+        concern_match: 0.25,
+        skin_type_match: 0.15,
+        image_signal_match: 0.10,
+        ingredient_compatibility: 0.10,
+        preference_match: 0.05,
+        product_quality: 0.05,
+      }
+    : {
+        ingredient_match: 0.25,
+        concern_match: 0.25,
+        skin_type_match: 0.20,
+        image_signal_match: 0.0,
+        ingredient_compatibility: 0.15,
+        preference_match: 0.10,
+        product_quality: 0.05,
+      };
+
+  const scored: RecommendedProduct[] = eligible.map((prod) => {
     const overlap = prod.ingredients.filter((ing) =>
       topActives.some((act) => ing.toLowerCase().includes(act))
     );
+    const ingScore = topActives.length > 0 ? 0.30 + Math.min(overlap.length * 0.28, 0.70) : 0.60;
 
-    const ingScore = 0.5 + Math.min(overlap.length * 0.25, 0.5);
-    const stScore = prod.skin_types.includes(skinType) || prod.skin_types.includes("all") ? 1.0 : 0.8;
-    const sensScore = sensitivity === "high" && prod.fragrance_free ? 1.0 : 0.85;
-    const ratingScore = prod.rating / 5.0;
-    const revScore = 0.85;
+    const matchedConcernList = prod.concerns.filter((c) => activeConcerns.has(c));
+    const concernScore =
+      activeConcerns.size > 0 ? 0.25 + Math.min(matchedConcernList.length / Math.min(activeConcerns.size, 3), 1) * 0.75 : 0.55;
 
-    const total = ingScore * 0.35 + 0.85 * 0.25 + stScore * 0.15 + sensScore * 0.1 + 0.9 * 0.05 + ratingScore * 0.05 + revScore * 0.05;
+    const stScore = prod.skin_types.includes(skinType)
+      ? 1.0
+      : prod.skin_types.includes("all")
+      ? 0.85
+      : skinType === "combination" && (prod.skin_types.includes("oily") || prod.skin_types.includes("dry"))
+      ? 0.80
+      : 0.30;
+
+    // Image signal alignment
+    let imageSignalScore = 0.5;
+    const matchedSignals: string[] = [];
+    if (isImageBacked) {
+      let wHits = 0;
+      let wTot = 0;
+      for (const [sig, sval] of Object.entries(aiScores)) {
+        if (sval < 0.34) continue;
+        wTot += sval;
+        const expectedTags = signalTagMap[sig] || [];
+        const tagHits = prod.product_tags.filter((t) => expectedTags.includes(t)).length;
+        const cHit = prod.concerns.includes(sig) ? 1 : 0;
+        if (tagHits > 0 || cHit > 0) {
+          wHits += sval * Math.min(1, 0.45 * cHit + 0.32 * tagHits);
+          matchedSignals.push(sig);
+        }
+      }
+      imageSignalScore = wTot > 0 ? Math.min(1, Math.max(0.15, (wHits / wTot) * 1.35)) : 0.6;
+    }
+
+    const compatScore =
+      sensitivity === "high"
+        ? prod.sensitivity_level === "low" && prod.fragrance_free
+          ? 1.0
+          : 0.65
+        : prod.sensitivity_level === "low"
+        ? 0.96
+        : 0.82;
+
+    const prefScore = filters?.max_price ? (prod.price <= filters.max_price ? 0.95 : 0.4) : 0.88;
+    const qualScore = (prod.rating / 5.0) * 0.65 + (Math.min(Math.log10(Math.max(prod.review_count, 1)) / 4.0, 1) * 0.35);
+
+    const total =
+      ingScore * weights.ingredient_match +
+      concernScore * weights.concern_match +
+      stScore * weights.skin_type_match +
+      imageSignalScore * weights.image_signal_match +
+      compatScore * weights.ingredient_compatibility +
+      prefScore * weights.preference_match +
+      qualScore * weights.product_quality;
+
     const scorePct = Math.round(total * 100);
-
     const tier =
-      scorePct >= 90
+      scorePct >= 88
         ? "excellent"
-        : scorePct >= 80
+        : scorePct >= 76
         ? "strong"
-        : scorePct >= 70
+        : scorePct >= 64
         ? "good"
-        : scorePct >= 60
+        : scorePct >= 50
         ? "moderate"
         : "low";
-
     const label =
       tier === "excellent"
         ? "Excellent Match"
@@ -617,17 +904,14 @@ function generateRecommendationsLocally(
         : tier === "moderate"
         ? "Moderate Match"
         : "Low Match";
-
     const color =
-      tier === "excellent"
-        ? "emerald"
-        : tier === "strong"
-        ? "teal"
-        : tier === "good"
-        ? "sky"
-        : tier === "moderate"
-        ? "amber"
-        : "slate";
+      tier === "excellent" ? "emerald" : tier === "strong" ? "teal" : tier === "good" ? "sky" : tier === "moderate" ? "amber" : "slate";
+
+    const topSig = matchedSignals[0]?.replace(/_/g, " ");
+    const summaryText =
+      isImageBacked && topSig
+        ? `Recommended because your visual analysis highlighted ${topSig} cues and this ${prod.category.toLowerCase()} matches your ${skinType} skin profile (${scorePct}% match).`
+        : `Conservative preference-based match (${scorePct}%) aligned with your ${skinType} skin profile.`;
 
     return {
       ...prod,
@@ -638,26 +922,28 @@ function generateRecommendationsLocally(
       badge_color: color,
       factor_scores: {
         ingredient_match: Number(ingScore.toFixed(2)),
-        concern_match: 0.85,
+        concern_match: Number(concernScore.toFixed(2)),
         skin_type_match: Number(stScore.toFixed(2)),
-        sensitivity_match: Number(sensScore.toFixed(2)),
-        preference_match: 0.9,
-        rating_quality: Number(ratingScore.toFixed(2)),
-        review_quality: revScore,
+        image_signal_match: Number(imageSignalScore.toFixed(2)),
+        ingredient_compatibility: Number(compatScore.toFixed(2)),
+        preference_match: Number(prefScore.toFixed(2)),
+        product_quality: Number(qualScore.toFixed(2)),
       },
       explanation: {
-        summary: `Recommended with a ${scorePct}% match score based on ${overlap.length || 1} matching active ingredients and high compatibility with your ${skinType} skin type.`,
+        summary: summaryText,
         bullets: [
-          `Contains ${overlap.join(", ") || prod.ingredients[0]} to support targeted tone & barrier goals.`,
-          `Formulated specifically for ${skinType} skin.`,
-          prod.fragrance_free ? "Fragrance-free formula ideal for sensitive skin barrier." : "Tested for non-comedogenic use.",
-          `Verified user rating: ${prod.rating}/5.0 based on ${prod.review_count.toLocaleString()} reviews.`,
+          isImageBacked && topSig
+            ? `Targets your observed ${topSig} visual signal.`
+            : "Selected conservatively from your questionnaire profile preferences.",
+          `Contains ${(overlap.length ? overlap : prod.ingredients.slice(0, 2)).join(", ")} aligned with your goals.`,
+          `Suited for ${skinType} skin.`,
         ],
-        matching_actives: overlap.length ? overlap : [prod.ingredients[0]],
+        matching_actives: overlap.length ? overlap : prod.ingredients.slice(0, 2),
+        matched_signals: matchedSignals,
         caution_note: null,
         patch_test_recommended: true,
       },
-      key_actives_matched: overlap.length ? overlap : [prod.ingredients[0]],
+      key_actives_matched: overlap.length ? overlap : prod.ingredients.slice(0, 2),
       caution_actives: [],
     };
   });
@@ -683,6 +969,11 @@ function generateRecommendationsLocally(
     pm_moisturizer: grouped.moisturizers[0] || null,
   };
 
+  const recommendationMode = isImageBacked ? "image_personalized" : "general_preference_fallback";
+  const fallbackNotice = isImageBacked
+    ? null
+    : "Personalized image-based recommendations are temporarily unavailable because reliable visual skin analysis has not been completed. Showing conservative formulations matched to your preferences.";
+
   const session: ProductRecommendationSession = {
     id: `rec_local_${Date.now()}`,
     recommendation_id: `rec_local_${Date.now()}`,
@@ -691,6 +982,22 @@ function generateRecommendationsLocally(
     ingredient_match_id: ingredientMatchId || null,
     skin_type: skinType,
     sensitivity: sensitivity,
+    recommendation_mode: recommendationMode,
+    fallback_notice: fallbackNotice,
+    traceability: {
+      recommendation_mode: recommendationMode,
+      is_image_backed: isImageBacked,
+      fallback_notice: fallbackNotice,
+      detected_visual_signals: Object.entries(aiScores)
+        .filter(([, v]) => v >= 0.34)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 4)
+        .map(([signal, score]) => ({ signal, score })),
+      detected_skin_type: skinType,
+      prioritized_concerns: Array.from(activeConcerns),
+      hard_filters_applied: hardFiltersApplied,
+      filtered_out_count: FALLBACK_PRODUCTS.length - eligible.length,
+    },
     top_recommendations: scored.slice(0, 6),
     grouped_by_category: grouped,
     all_products_ranked: scored,
@@ -715,15 +1022,7 @@ function generateRecommendationsLocally(
         "Apply SPF 50 daily as final daytime step",
       ],
     },
-    scoring_weights: {
-      ingredient_match: 0.35,
-      concern_match: 0.25,
-      skin_type_match: 0.15,
-      sensitivity_match: 0.1,
-      preference_match: 0.05,
-      rating_quality: 0.05,
-      review_quality: 0.05,
-    },
+    scoring_weights: weights,
     total_products_evaluated: FALLBACK_PRODUCTS.length,
     total_products_matched: scored.length,
     disclaimer:

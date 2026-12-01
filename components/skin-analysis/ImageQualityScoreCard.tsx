@@ -156,11 +156,13 @@ export const ImageQualityScoreCard: React.FC<ImageQualityScoreCardProps> = ({
             )}
           </div>
 
-          {/* Exposure */}
+          {/* Exposure & Face Visibility */}
           <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100 space-y-1">
             <span className="text-slate-400 text-[10px] block font-semibold uppercase">Exposure</span>
             <p className="font-bold text-navy-900">{breakdown.exposure}</p>
-            <p className="text-[10px] text-slate-400">Even Light</p>
+            <p className="text-[10px] text-slate-400 truncate">
+              {breakdown.face_visibility || "Even Light"}
+            </p>
           </div>
         </div>
       </div>

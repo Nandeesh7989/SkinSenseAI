@@ -1,4 +1,5 @@
 import { supabase, isSupabaseConfigured } from "@/lib/supabase/client";
+import { getAuthToken } from "@/lib/auth/auth-service";
 import {
   SkinImageRecord,
   ImageQualityValidationResult,
@@ -11,14 +12,27 @@ import {
 
 const STORAGE_KEY_IMAGES = "skinsense_skin_images";
 
-// Resolve API base url (support both http://localhost:8000/api/v1 and http://localhost:8000)
+// Resolve API base url cleanly across local dev, Render, and Vercel
 function getApiBaseUrl(): string {
-  const envUrl =
-    process.env.NEXT_PUBLIC_API_BASE_URL ||
-    (process.env.NEXT_PUBLIC_BACKEND_API_URL
-      ? `${process.env.NEXT_PUBLIC_BACKEND_API_URL.replace(/\/+$/, "")}/api/v1`
-      : "http://localhost:8000/api/v1");
-  return envUrl.replace(/\/+$/, "");
+  if (process.env.NEXT_PUBLIC_API_BASE_URL) {
+    return process.env.NEXT_PUBLIC_API_BASE_URL.replace(/\/+$/, "");
+  }
+  if (process.env.NEXT_PUBLIC_BACKEND_API_URL) {
+    const base = process.env.NEXT_PUBLIC_BACKEND_API_URL.replace(/\/+$/, "");
+    return base.endsWith("/api/v1") ? base : `${base}/api/v1`;
+  }
+  if (typeof window !== "undefined") {
+    const origin = window.location.origin;
+    if (!origin.includes("localhost") && !origin.includes("127.0.0.1")) {
+      return `${origin}/api/v1`;
+    }
+  }
+  return "http://localhost:8000/api/v1";
+}
+
+function getAuthHeaders(): Record<string, string> {
+  const token = getAuthToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
 /**
@@ -65,6 +79,7 @@ export async function validateSkinImage(file: File): Promise<ImageQualityValidat
 
     const res = await fetch(endpoint, {
       method: "POST",
+      headers: getAuthHeaders(),
       body: formData,
       signal: controller.signal,
     });
@@ -80,7 +95,9 @@ export async function validateSkinImage(file: File): Promise<ImageQualityValidat
           brightness: data.quality_breakdown.brightness,
           sharpness: data.quality_breakdown.sharpness,
           exposure: data.quality_breakdown.exposure,
+          face_visibility: data.quality_breakdown.face_visibility,
           averageLuminance: data.quality_breakdown.average_luminance,
+          contrastStd: data.quality_breakdown.contrast_std,
           laplacianVariance: data.quality_breakdown.laplacian_variance,
           width: data.quality_breakdown.width,
           height: data.quality_breakdown.height,
@@ -129,10 +146,19 @@ export async function uploadAndPreprocessImage(
 
     const res = await fetch(endpoint, {
       method: "POST",
+      headers: getAuthHeaders(),
       body: formData,
       signal: controller.signal,
     });
     clearTimeout(timeoutId);
+
+    if (res.status === 400) {
+      const errJson = await res.json().catch(() => ({}));
+      throw new Error(
+        errJson.detail ||
+          "The image quality is insufficient for reliable analysis. Please upload a clear, front-facing image in natural lighting."
+      );
+    }
 
     if (res.ok) {
       const data = await res.json();
@@ -151,7 +177,9 @@ export async function uploadAndPreprocessImage(
             brightness: data.record.quality_breakdown.brightness,
             sharpness: data.record.quality_breakdown.sharpness,
             exposure: data.record.quality_breakdown.exposure,
+            face_visibility: data.record.quality_breakdown.face_visibility,
             averageLuminance: data.record.quality_breakdown.average_luminance,
+            contrastStd: data.record.quality_breakdown.contrast_std,
             laplacianVariance: data.record.quality_breakdown.laplacian_variance,
           },
           originalImageUrl: data.record.original_image_url,
@@ -162,7 +190,10 @@ export async function uploadAndPreprocessImage(
         };
       }
     }
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.message && !err?.name?.includes("Abort") && !String(err.message).includes("fetch")) {
+      throw err;
+    }
     console.warn("Backend API not reachable or timed out. Falling back to client-side pipeline.", err);
   }
 

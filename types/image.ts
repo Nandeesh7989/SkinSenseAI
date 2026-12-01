@@ -2,8 +2,10 @@ export interface ImageQualityBreakdown {
   resolution: "Good" | "Sufficient" | "Low";
   brightness: "Good" | "Slightly Dark" | "Slightly Bright" | "Extreme";
   sharpness: "Sharp" | "Acceptable" | "Blurry";
-  exposure: "Balanced" | "Uneven Lighting" | "High Contrast";
+  exposure: "Balanced" | "Uneven Lighting" | "High Contrast" | "Uneven Shadows" | "Low Contrast";
+  face_visibility?: string;
   averageLuminance?: number;
+  contrastStd?: number;
   laplacianVariance?: number;
   width?: number;
   height?: number;
@@ -31,7 +33,7 @@ export interface SkinImageRecord {
   qualityBreakdown: ImageQualityBreakdown;
   originalImageUrl: string;
   processedImageUrl: string;
-  status: "ready_for_analysis" | "preprocessed" | "analyzing" | "completed";
+  status: "ready_for_analysis" | "preprocessed" | "analyzing" | "completed" | "insufficient_quality";
   createdAt: string;
   updatedAt: string;
 }
@@ -54,4 +56,3 @@ export interface ImageUploadResponse {
   message?: string;
   record?: SkinImageRecord;
 }
-

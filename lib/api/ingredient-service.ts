@@ -10,12 +10,20 @@ const STORAGE_KEY_MATCHES = "skinsense_ingredient_matches";
 const STORAGE_KEY_LATEST_MATCH = "skinsense_latest_ingredient_match";
 
 function getApiBaseUrl(): string {
-  const envUrl =
-    process.env.NEXT_PUBLIC_API_BASE_URL ||
-    (process.env.NEXT_PUBLIC_BACKEND_API_URL
-      ? `${process.env.NEXT_PUBLIC_BACKEND_API_URL.replace(/\/+$/, "")}/api/v1`
-      : "http://localhost:8000/api/v1");
-  return envUrl.replace(/\/+$/, "");
+  if (process.env.NEXT_PUBLIC_API_BASE_URL) {
+    return process.env.NEXT_PUBLIC_API_BASE_URL.replace(/\/+$/, "");
+  }
+  if (process.env.NEXT_PUBLIC_BACKEND_API_URL) {
+    const base = process.env.NEXT_PUBLIC_BACKEND_API_URL.replace(/\/+$/, "");
+    return base.endsWith("/api/v1") ? base : `${base}/api/v1`;
+  }
+  if (typeof window !== "undefined") {
+    const origin = window.location.origin;
+    if (!origin.includes("localhost") && !origin.includes("127.0.0.1")) {
+      return `${origin}/api/v1`;
+    }
+  }
+  return "http://localhost:8000/api/v1";
 }
 
 /**

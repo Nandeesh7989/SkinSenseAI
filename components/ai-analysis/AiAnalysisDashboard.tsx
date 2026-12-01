@@ -36,6 +36,7 @@ import {
   startSkinAnalysis,
   getUserSkinAnalyses,
   deleteSkinAnalysis,
+  submitAnalysisFeedback,
 } from "@/lib/api/analysis-service";
 import { SkinAnalysisRecord, CharacteristicDetail } from "@/types/analysis";
 import { SkinImageRecord } from "@/types/image";
@@ -61,6 +62,14 @@ export const AiAnalysisDashboard: React.FC = () => {
 
   // Heatmap View Mode
   const [showHeatmap, setShowHeatmap] = useState<boolean>(true);
+
+  // User Feedback Loop State
+  const [showFeedbackForm, setShowFeedbackForm] = useState<boolean>(false);
+  const [feedbackSubmitting, setFeedbackSubmitting] = useState<boolean>(false);
+  const [feedbackSkinType, setFeedbackSkinType] = useState<string>("");
+  const [feedbackSensitivity, setFeedbackSensitivity] = useState<string>("");
+  const [feedbackConcern, setFeedbackConcern] = useState<string>("");
+  const [feedbackGoal, setFeedbackGoal] = useState<string>("");
 
   // History State
   const [historyList, setHistoryList] = useState<SkinAnalysisRecord[]>([]);
@@ -160,6 +169,26 @@ export const AiAnalysisDashboard: React.FC = () => {
     await loadHistory(user.id);
     if (currentAnalysis?.id === id) {
       setCurrentAnalysis(null);
+    }
+  };
+
+  const handleFeedbackSubmit = async (isAccurate: boolean) => {
+    if (!currentAnalysis || !user) return;
+    setFeedbackSubmitting(true);
+    try {
+      const updated = await submitAnalysisFeedback(currentAnalysis.id, user.id, {
+        isAccurate,
+        adjustedSkinType: isAccurate ? undefined : feedbackSkinType || undefined,
+        adjustedConcerns: !isAccurate && feedbackConcern ? [feedbackConcern] : [],
+        adjustedSensitivity: isAccurate ? undefined : feedbackSensitivity || undefined,
+        adjustedGoal: isAccurate ? undefined : feedbackGoal || undefined,
+      });
+      if (updated) {
+        setCurrentAnalysis(updated);
+      }
+      setShowFeedbackForm(false);
+    } finally {
+      setFeedbackSubmitting(false);
     }
   };
 
@@ -332,26 +361,159 @@ export const AiAnalysisDashboard: React.FC = () => {
                     </p>
                   </div>
 
-                  {/* Mode Badge (Explicit Requirement 6) */}
-                  <div className="flex items-center gap-2">
+                  {/* Mode Badge & Feature Availability */}
+                  <div className="flex flex-wrap items-center gap-2">
                     <span
                       className={cn(
                         "px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider flex items-center gap-1.5",
-                        currentAnalysis.modelInfo.isDemoMode
+                        currentAnalysis.analysisStatus === "INVALID_IMAGE"
+                          ? "bg-rose-100 text-rose-800 border border-rose-200"
+                          : currentAnalysis.modelInfo.isDemoMode
                           ? "bg-amber-100 text-amber-800 border border-amber-200"
                           : "bg-teal-100 text-teal-800 border border-teal-200"
                       )}
                     >
-                      <span className={cn("w-2 h-2 rounded-full", currentAnalysis.modelInfo.isDemoMode ? "bg-amber-500" : "bg-teal-500")} />
+                      <span
+                        className={cn(
+                          "w-2 h-2 rounded-full",
+                          currentAnalysis.analysisStatus === "INVALID_IMAGE"
+                            ? "bg-rose-500"
+                            : currentAnalysis.modelInfo.isDemoMode
+                            ? "bg-amber-500"
+                            : "bg-teal-500"
+                        )}
+                      />
                       <span>{currentAnalysis.modelInfo.statusLabel}</span>
                     </span>
                     <span className="text-[10px] text-slate-400 font-mono hidden sm:inline">
-                      {currentAnalysis.modelInfo.name}
+                      {currentAnalysis.modelInfo.name} • {currentAnalysis.analysisVersion || "cv_v2"}
                     </span>
                   </div>
                 </div>
 
-                {/* Detected Visual Characteristics Cards (Requirement 8) */}
+                {/* Feature Availability & Honest Method Status */}
+                {currentAnalysis.featureAvailability && (
+                  <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-[11px]">
+                    <span className="font-bold text-navy-900 mr-1">Pipeline Modules:</span>
+                    {[
+                      ["Face Detection", currentAnalysis.featureAvailability.face_detection],
+                      ["Skin Segmentation", currentAnalysis.featureAvailability.skin_segmentation],
+                      ["Regional Analysis", currentAnalysis.featureAvailability.regional_analysis],
+                      ["ML Model", currentAnalysis.featureAvailability.ml_skin_type_model],
+                    ].map(([label, ok]) => (
+                      <span
+                        key={String(label)}
+                        className={cn(
+                          "px-2 py-0.5 rounded-md font-semibold border",
+                          ok
+                            ? "bg-teal-50 text-teal-800 border-teal-200"
+                            : "bg-slate-100 text-slate-500 border-slate-200"
+                        )}
+                      >
+                        {ok ? "✓" : "✕"} {label}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {/* Insufficient Quality Rejection Banner */}
+                {currentAnalysis.analysisStatus === "INVALID_IMAGE" ? (
+                  <Card className="p-6 bg-rose-50 border border-rose-200 text-rose-900 space-y-3">
+                    <div className="flex items-start gap-3">
+                      <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                      <div className="space-y-1">
+                        <h3 className="font-bold text-sm">Insufficient Visual Quality for Reliable Analysis</h3>
+                        <p className="text-xs leading-relaxed">
+                          {currentAnalysis.summary ||
+                            "The image quality is insufficient for reliable analysis. Please upload a clear, front-facing image in natural lighting."}
+                        </p>
+                      </div>
+                    </div>
+                    <Link href="/skin-analysis" className="inline-block">
+                      <Button variant="teal" size="sm">Upload a Clearer Front-Facing Photo</Button>
+                    </Link>
+                  </Card>
+                ) : (
+                  <>
+                    {/* Skin Type Classification + Image Quality Summary */}
+                    {currentAnalysis.skinTypeResult && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <Card className="p-4 bg-white border border-slate-200 space-y-1.5">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            Estimated Skin Type
+                          </span>
+                          <div className="flex items-baseline justify-between">
+                            <span className="text-lg font-extrabold text-navy-900">
+                              {currentAnalysis.skinTypeResult.label}
+                            </span>
+                            <Badge variant="teal" size="sm">
+                              {currentAnalysis.skinTypeResult.confidence !== null
+                                ? `Confidence: ${currentAnalysis.skinTypeResult.confidence}%`
+                                : "Confidence: Not available"}
+                            </Badge>
+                          </div>
+                          <p className="text-[11px] text-slate-500 leading-relaxed">
+                            {currentAnalysis.skinTypeResult.evidence}
+                          </p>
+                        </Card>
+
+                        <Card className="p-4 bg-white border border-slate-200 space-y-1.5">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            Analysis Method & Limitations
+                          </span>
+                          <div className="flex items-center justify-between">
+                            <span className="text-sm font-bold text-navy-900">
+                              {currentAnalysis.analysisMethod === "ML_MODEL"
+                                ? "Trained Vision Model"
+                                : "AI-Assisted Visual Estimation"}
+                            </span>
+                            <span className="text-[11px] font-mono text-slate-500">
+                              {currentAnalysis.analysisStatus}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-500 leading-relaxed">
+                            {currentAnalysis.fallbackReason ||
+                              "This is an AI-assisted visual estimation and not a medical diagnosis."}
+                          </p>
+                        </Card>
+                      </div>
+                    )}
+
+                    {/* Multi-Region Facial Analysis Grid */}
+                    {currentAnalysis.regionalAnalysis &&
+                      Object.keys(currentAnalysis.regionalAnalysis).length > 0 && (
+                        <Card className="p-5 bg-white border border-slate-200 space-y-3">
+                          <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                            <h3 className="font-bold text-xs uppercase tracking-wider text-navy-900">
+                              Regional Facial Analysis (5 Zones)
+                            </h3>
+                            <span className="text-[11px] text-slate-400">Skin-Masked Only</span>
+                          </div>
+                          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                            {Object.entries(currentAnalysis.regionalAnalysis).map(([rkey, rinfo]) => (
+                              <div
+                                key={rkey}
+                                className="p-2.5 rounded-xl bg-slate-50 border border-slate-100 space-y-1 text-xs"
+                              >
+                                <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                                  {rinfo.region}
+                                </span>
+                                <span className="font-bold text-navy-900 block truncate">
+                                  {rinfo.dominantSignal}
+                                </span>
+                                <span className="text-[11px] font-semibold text-teal-700 block">
+                                  {rinfo.dominantLevel} ({Math.round((rinfo.dominantScore || 0) * 100)}%)
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </Card>
+                      )}
+                  </>
+                )}
+
+                {/* Detected Visual Characteristics Cards */}
+                {currentAnalysis.analysisStatus !== "INVALID_IMAGE" && (
                 <Card className="p-6 space-y-5 bg-white border border-slate-200 shadow-xs">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                     <div className="flex items-center gap-2">
@@ -361,38 +523,44 @@ export const AiAnalysisDashboard: React.FC = () => {
                       </h3>
                     </div>
                     <span className="text-[11px] text-slate-400 font-medium">
-                      Confidence threshold: 50%
+                      Evidence-based detection
                     </span>
                   </div>
 
-                  {/* 7 Characteristic Progress Cards */}
+                  {/* Characteristic Progress Cards */}
                   <div className="space-y-3.5">
                     {currentAnalysis.characteristicDetails.map((detail) => {
-                      const isHigh = detail.score >= 0.50;
+                      const isHigh = detail.status === "detected" || detail.score >= 0.45;
+                      const isInsufficient = detail.status === "insufficient_evidence";
                       return (
                         <div
-                          key={detail.key}
+                          key={String(detail.key)}
                           className={cn(
                             "p-3 rounded-xl border transition-all space-y-1.5",
-                            isHigh ? "bg-teal-50/40 border-teal-200/80" : "bg-slate-50/60 border-slate-100"
+                            isHigh
+                              ? "bg-teal-50/40 border-teal-200/80"
+                              : "bg-slate-50/60 border-slate-100"
                           )}
                         >
                           <div className="flex items-center justify-between text-xs">
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
                               <span className={cn("font-bold", isHigh ? "text-navy-900" : "text-slate-700")}>
                                 {detail.name}
                               </span>
-                              {isHigh && (
-                                <Badge variant="teal" size="sm">
-                                  Strong Finding
-                                </Badge>
+                              <Badge variant={isHigh ? "teal" : "slate"} size="sm">
+                                {detail.signalStrength || detail.level}
+                              </Badge>
+                              {detail.affectedRegions && detail.affectedRegions.length > 0 && !isInsufficient && (
+                                <span className="text-[10px] text-slate-500 font-medium">
+                                  Region: {detail.affectedRegions.join(" + ")}
+                                </span>
                               )}
                             </div>
                             <div className="flex items-baseline gap-1 font-mono">
                               <span className={cn("text-sm font-extrabold", isHigh ? "text-teal-700" : "text-slate-600")}>
-                                {detail.percentage}%
+                                {isInsufficient ? "Low" : `${detail.confidence ?? detail.percentage}%`}
                               </span>
-                              <span className="text-[10px] text-slate-400">confidence</span>
+                              <span className="text-[10px] text-slate-400">conf.</span>
                             </div>
                           </div>
 
@@ -408,21 +576,22 @@ export const AiAnalysisDashboard: React.FC = () => {
                           </div>
 
                           <p className="text-[11px] text-slate-500 leading-normal">
-                            {detail.description}
+                            {detail.evidence || detail.description}
                           </p>
                         </div>
                       );
                     })}
                   </div>
 
-                  {/* Confidence Explanation (Requirement 7) */}
+                  {/* Confidence Explanation */}
                   <div className="p-3 rounded-xl bg-slate-50 text-[11px] text-slate-500 flex items-start gap-2 border border-slate-100">
                     <Info className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
                     <span>
-                      Confidence indicates the model's estimated likelihood based on the uploaded image. It does not represent a medical diagnosis.
+                      Confidence reflects image quality, face skin-region coverage, and regional signal consistency. This is an AI-assisted visual estimation and not a medical diagnosis.
                     </span>
                   </div>
                 </Card>
+                )}
 
                 {/* Feature Summary (Requirement 9) */}
                 <Card className="p-5 space-y-2.5 bg-gradient-to-br from-white to-slate-50 border border-slate-200">
@@ -535,6 +704,106 @@ export const AiAnalysisDashboard: React.FC = () => {
                     <span>{currentAnalysis.explainability.disclaimer}</span>
                   </div>
                 </Card>
+
+                {/* User Feedback Loop ("Does this analysis look correct?") */}
+                {currentAnalysis.analysisStatus !== "INVALID_IMAGE" && (
+                  <Card className="p-5 space-y-3 bg-white border border-slate-200">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <h4 className="font-bold text-xs uppercase tracking-wider text-navy-900">
+                          Does this analysis look correct?
+                        </h4>
+                        <p className="text-[11px] text-slate-500">
+                          Your confirmation helps refine future personalization without altering visual measurements.
+                        </p>
+                      </div>
+                      {currentAnalysis.userFeedback ? (
+                        <Badge variant="teal" size="sm">
+                          {currentAnalysis.userFeedback.is_accurate
+                            ? "Confirmed Accurate"
+                            : "Feedback Saved"}
+                        </Badge>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={feedbackSubmitting}
+                            onClick={() => handleFeedbackSubmit(true)}
+                          >
+                            Yes
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={feedbackSubmitting}
+                            onClick={() => setShowFeedbackForm((prev) => !prev)}
+                          >
+                            Not quite
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+
+                    {showFeedbackForm && !currentAnalysis.userFeedback && (
+                      <div className="pt-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                        <select
+                          className="border border-slate-200 rounded-lg p-2 bg-slate-50"
+                          value={feedbackSkinType}
+                          onChange={(e) => setFeedbackSkinType(e.target.value)}
+                        >
+                          <option value="">Adjust Skin Type (optional)</option>
+                          <option value="normal">Normal</option>
+                          <option value="dry">Dry</option>
+                          <option value="oily">Oily</option>
+                          <option value="combination">Combination</option>
+                          <option value="sensitive">Sensitive</option>
+                        </select>
+                        <select
+                          className="border border-slate-200 rounded-lg p-2 bg-slate-50"
+                          value={feedbackConcern}
+                          onChange={(e) => setFeedbackConcern(e.target.value)}
+                        >
+                          <option value="">Primary Concern Focus (optional)</option>
+                          <option value="oiliness">Oiliness</option>
+                          <option value="dryness">Dryness</option>
+                          <option value="redness">Redness</option>
+                          <option value="pigmentation">Pigmentation</option>
+                          <option value="dark_spots">Dark Spots</option>
+                          <option value="uneven_texture">Uneven Texture</option>
+                          <option value="acne_like">Acne-like Appearance</option>
+                        </select>
+                        <select
+                          className="border border-slate-200 rounded-lg p-2 bg-slate-50"
+                          value={feedbackSensitivity}
+                          onChange={(e) => setFeedbackSensitivity(e.target.value)}
+                        >
+                          <option value="">Sensitivity Level (optional)</option>
+                          <option value="low">Low</option>
+                          <option value="medium">Medium</option>
+                          <option value="high">High</option>
+                        </select>
+                        <input
+                          type="text"
+                          placeholder="Primary Goal (e.g., Hydration, Tone Balance)"
+                          className="border border-slate-200 rounded-lg p-2 bg-slate-50"
+                          value={feedbackGoal}
+                          onChange={(e) => setFeedbackGoal(e.target.value)}
+                        />
+                        <div className="sm:col-span-2 flex justify-end gap-2">
+                          <Button
+                            size="sm"
+                            variant="teal"
+                            isLoading={feedbackSubmitting}
+                            onClick={() => handleFeedbackSubmit(false)}
+                          >
+                            Save Adjustments
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </Card>
+                )}
 
                 {/* Primary CTA Button to Phase 4 (Requirement 1) */}
                 <div className="p-6 rounded-3xl bg-gradient-to-r from-teal-50 via-white to-teal-50/60 border border-teal-200 text-center space-y-4">

@@ -66,7 +66,9 @@ class ImageQualityBreakdownSchema(BaseModel):
     brightness: str
     sharpness: str
     exposure: str
+    face_visibility: Optional[str] = None
     average_luminance: Optional[float] = None
+    contrast_std: Optional[float] = None
     laplacian_variance: Optional[float] = None
     width: Optional[int] = None
     height: Optional[int] = None
@@ -115,8 +117,20 @@ class StartAnalysisRequest(BaseModel):
 class StartAnalysisResponse(BaseModel):
     analysis_id: str
     status: str = "completed"
+    analysis_status: Optional[str] = None
+    analysis_method: Optional[str] = None
+    analysis_version: Optional[str] = None
     results: Optional[Dict[str, float]] = None
     record: Optional[Dict[str, Any]] = None
+
+class AnalysisFeedbackRequest(BaseModel):
+    user_id: Optional[str] = "demo_user"
+    is_accurate: bool
+    adjusted_skin_type: Optional[str] = None
+    adjusted_concerns: Optional[List[str]] = None
+    adjusted_sensitivity: Optional[str] = None
+    adjusted_goal: Optional[str] = None
+    notes: Optional[str] = None
 
 class AnalysisExplainResponse(BaseModel):
     analysis_id: str
@@ -289,15 +303,19 @@ class ProductFactorScoresSchema(BaseModel):
     ingredient_match: float
     concern_match: float
     skin_type_match: float
-    sensitivity_match: float
+    image_signal_match: Optional[float] = None
+    ingredient_compatibility: Optional[float] = None
+    sensitivity_match: Optional[float] = None
     preference_match: float
-    rating_quality: float
-    review_quality: float
+    product_quality: Optional[float] = None
+    rating_quality: Optional[float] = None
+    review_quality: Optional[float] = None
 
 class ProductExplanationSchema(BaseModel):
     summary: str
     bullets: List[str]
     matching_actives: List[str]
+    matched_signals: Optional[List[str]] = []
     caution_note: Optional[str] = None
     patch_test_recommended: bool = True
 
@@ -352,6 +370,9 @@ class ProductRecommendationResponse(BaseModel):
     ingredient_match_id: Optional[str] = None
     skin_type: str
     sensitivity: str
+    recommendation_mode: Optional[str] = "image_personalized"
+    fallback_notice: Optional[str] = None
+    traceability: Optional[Dict[str, Any]] = None
     top_recommendations: List[RecommendedProductSchema]
     grouped_by_category: Dict[str, List[RecommendedProductSchema]]
     all_products_ranked: List[RecommendedProductSchema]

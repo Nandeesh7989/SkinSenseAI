@@ -50,6 +50,7 @@ from schemas import (
     StartAnalysisRequest,
     StartAnalysisResponse,
     AnalysisExplainResponse,
+    AnalysisFeedbackRequest,
     GeneratePersonalizationRequest,
     PersonalizedProfileResponse,
     PersonalizationHistoryResponse,
@@ -135,6 +136,7 @@ from services.analysis_service import (
     get_analysis_by_id,
     get_user_analyses,
     delete_analysis_record,
+    record_analysis_feedback,
 )
 from services.personalization_service import (
     generate_personalized_profile,
@@ -881,7 +883,10 @@ def start_ai_analysis(request: StartAnalysisRequest):
         )
         return {
             "analysis_id": record["id"],
-            "status": "completed",
+            "status": record["status"],
+            "analysis_status": record.get("analysis_status"),
+            "analysis_method": record.get("analysis_method"),
+            "analysis_version": record.get("analysis_version"),
             "results": record["scores"],
             "record": record,
         }
@@ -891,6 +896,33 @@ def start_ai_analysis(request: StartAnalysisRequest):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="We couldn't complete the AI analysis. Please try again.",
         )
+
+
+@app.post("/api/analysis/{analysis_id}/feedback")
+@app.post("/api/v1/analysis/{analysis_id}/feedback")
+def submit_analysis_feedback_endpoint(
+    analysis_id: str,
+    request: AnalysisFeedbackRequest,
+    current_user: Optional[UserModel] = Depends(get_optional_current_user),
+):
+    """Stores user confirmation or adjustments ('Does this analysis look correct?')."""
+    target_user_id = current_user.id if current_user else (request.user_id or "demo_user")
+    try:
+        updated = record_analysis_feedback(
+            analysis_id=analysis_id,
+            user_id=target_user_id,
+            is_accurate=request.is_accurate,
+            adjusted_skin_type=request.adjusted_skin_type,
+            adjusted_concerns=request.adjusted_concerns,
+            adjusted_sensitivity=request.adjusted_sensitivity,
+            adjusted_goal=request.adjusted_goal,
+            notes=request.notes,
+        )
+        if not updated:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Analysis record not found.")
+        return {"success": True, "record": updated}
+    except PermissionError as pe:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(pe))
 
 
 @app.get("/api/analysis/{analysis_id}")
@@ -968,24 +1000,36 @@ def delete_analysis_endpoint(analysis_id: str):
 
 @app.post("/api/personalization/generate", response_model=PersonalizedProfileResponse)
 @app.post("/api/v1/personalization/generate", response_model=PersonalizedProfileResponse)
-def generate_personalization_endpoint(request: GeneratePersonalizationRequest):
+def generate_personalization_endpoint(
+    request: GeneratePersonalizationRequest,
+    db: Session = Depends(get_db),
+    current_user: Optional[UserModel] = Depends(get_optional_current_user),
+):
     """
     Synthesizes User Profile, Questionnaire Baseline, and Phase 3 AI Analysis.
-    Produces a structured Personalized Skin Profile with prioritized concerns,
-    high-level skincare goals, ingredient categories, AM/PM routine, and explainability.
+    Automatically loads latest SQLite analysis & user profile when IDs are omitted.
     """
-    # 1. Fetch Phase 3 AI analysis if analysis_id provided
+    target_user_id = current_user.id if current_user else (request.user_id or "demo_user")
+
+    # 1. Fetch Phase 3 AI analysis if analysis_id provided, else latest valid SQLite analysis
     analysis_record = None
     if request.analysis_id:
         analysis_record = get_analysis_by_id(request.analysis_id)
+    if not analysis_record:
+        user_analyses = get_user_analyses(target_user_id)
+        if user_analyses:
+            analysis_record = user_analyses[0]
 
-    # 2. Fetch User Profile
+    # 2. Fetch User Profile from memory or SQLite
     user_profile = None
-    target_user_id = request.user_id or (analysis_record.get("user_id") if analysis_record else "demo_user")
     for prof in PROFILES_DB.values():
         if prof.get("user_id") == target_user_id:
             user_profile = prof
             break
+    if not user_profile:
+        db_prof = db.query(UserProfileModel).filter(UserProfileModel.user_id == target_user_id).first()
+        if db_prof:
+            user_profile = db_prof.to_dict()
 
     try:
         profile_record = generate_personalized_profile(
@@ -1136,15 +1180,30 @@ def get_ingredient_detail_endpoint(ingredient_id: str):
 
 @app.post("/api/recommendations/generate", response_model=ProductRecommendationResponse)
 @app.post("/api/v1/recommendations/generate", response_model=ProductRecommendationResponse)
-def generate_product_recommendations_endpoint(request: GenerateRecommendationsRequest):
+def generate_product_recommendations_endpoint(
+    request: GenerateRecommendationsRequest,
+    db: Session = Depends(get_db),
+    current_user: Optional[UserModel] = Depends(get_optional_current_user),
+):
     """
-    Ranks verified and curated skincare products using the multi-factor scoring formula:
-    Product Score = (Ingredient Match * 0.35) + (Concern Match * 0.25) +
-                    (Skin Type Match * 0.15) + (Sensitivity Match * 0.10) +
-                    (Preference Match * 0.05) + (Rating Quality * 0.05) +
-                    (Review Quality * 0.05).
+    Ranks skincare formulations using hard filters, dynamic image-signal scoring,
+    ingredient matching, sensitivity safety, and brand/category diversity.
     """
-    target_user_id = request.user_id or "demo_user"
+    target_user_id = current_user.id if current_user else (request.user_id or "demo_user")
+
+    # Fetch latest visual skin analysis & profile from SQLite
+    user_analyses = get_user_analyses(target_user_id)
+    latest_analysis = user_analyses[0] if user_analyses else None
+
+    user_profile = None
+    for prof in PROFILES_DB.values():
+        if prof.get("user_id") == target_user_id:
+            user_profile = prof
+            break
+    if not user_profile:
+        db_prof = db.query(UserProfileModel).filter(UserProfileModel.user_id == target_user_id).first()
+        if db_prof:
+            user_profile = db_prof.to_dict()
 
     # 1. Resolve Personalization Profile (Phase 4)
     personalization_profile = None
@@ -1157,8 +1216,11 @@ def generate_product_recommendations_endpoint(request: GenerateRecommendationsRe
             personalization_profile = user_profiles[0]
 
     if not personalization_profile:
-        # Generate on-the-fly personalized profile
-        personalization_profile = generate_personalized_profile(user_id=target_user_id)
+        personalization_profile = generate_personalized_profile(
+            user_id=target_user_id,
+            analysis_record=latest_analysis,
+            user_profile=user_profile,
+        )
 
     # 2. Resolve Ingredient Matches (Phase 5)
     ingredient_match_session = None
@@ -1182,6 +1244,7 @@ def generate_product_recommendations_endpoint(request: GenerateRecommendationsRe
             personalization_profile=personalization_profile,
             ingredient_match_session=ingredient_match_session,
             filters=request.filters,
+            analysis_record=latest_analysis,
         )
         return recommendations
     except Exception as e:

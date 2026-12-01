@@ -208,10 +208,19 @@ def generate_personalized_profile(
     """
     overrides = overrides or {}
 
-    # Extract Skin Type & Sensitivity
+    # Extract Skin Type & Sensitivity (prefer user feedback adjustment -> questionnaire -> CV-detected skin type)
+    fb = (analysis_record.get("user_feedback") or {}) if analysis_record else {}
+    cv_skin_type = None
+    if analysis_record and analysis_record.get("analysis_status") != "INVALID_IMAGE":
+        st_res = analysis_record.get("skin_type_result") or {}
+        if st_res.get("key") and st_res.get("key") != "insufficient_evidence":
+            cv_skin_type = st_res.get("key")
+
     raw_skin_type = (
         overrides.get("skin_type")
+        or fb.get("adjusted_skin_type")
         or (user_profile.get("skin_type") if user_profile else None)
+        or cv_skin_type
         or (analysis_record.get("questionnaire_context", {}).get("skin_type") if analysis_record else None)
         or "combination"
     )
@@ -219,15 +228,17 @@ def generate_personalized_profile(
 
     raw_sensitivity = (
         overrides.get("sensitivity")
+        or fb.get("adjusted_sensitivity")
         or (user_profile.get("sensitivity") if user_profile else None)
         or (analysis_record.get("questionnaire_context", {}).get("sensitivity") if analysis_record else None)
         or "medium"
     )
     sensitivity = normalize_sensitivity(raw_sensitivity)
 
-    # Extract Questionnaire Concerns
+    # Extract Questionnaire Concerns + Feedback Concerns
     raw_concerns = (
         overrides.get("concerns")
+        or (fb.get("adjusted_concerns") if fb.get("adjusted_concerns") else None)
         or (user_profile.get("concerns") if user_profile else None)
         or (analysis_record.get("questionnaire_context", {}).get("reported_concerns") if analysis_record else None)
         or []
@@ -238,24 +249,33 @@ def generate_personalized_profile(
     user_preferences = (user_profile.get("preferences") if user_profile else {}) or {}
     routine_style = user_preferences.get("routine_style") or user_preferences.get("routineStyle") or "balanced"
 
-    # Extract AI Characteristics Scores from Phase 3 Record
+    # Extract AI Characteristics Scores from Phase 3 Record (never fabricate scores if scan invalid/missing)
     ai_scores: Dict[str, float] = {}
+    has_reliable_image_analysis = False
     if overrides.get("ai_scores"):
         ai_scores = overrides["ai_scores"]
-    elif analysis_record and analysis_record.get("scores"):
+        has_reliable_image_analysis = True
+    elif (
+        analysis_record
+        and analysis_record.get("analysis_status") != "INVALID_IMAGE"
+        and analysis_record.get("analysis_method") not in ["NONE", "USER_INPUT_ONLY"]
+        and analysis_record.get("scores")
+    ):
         ai_scores = analysis_record["scores"]
-    elif analysis_record and analysis_record.get("results"):
+        has_reliable_image_analysis = True
+    elif analysis_record and analysis_record.get("results") and analysis_record.get("analysis_status") != "INVALID_IMAGE":
         ai_scores = analysis_record["results"]
+        has_reliable_image_analysis = True
     else:
-        # Graceful baseline if no image analysis attached yet
+        # Neutral 0.0 image signal when no valid visual scan exists (rely on user questionnaire)
         ai_scores = {
-            "acne_like": 0.25,
-            "pigmentation": 0.30,
-            "dark_spots": 0.25,
-            "redness": 0.20,
-            "dryness": 0.25,
-            "oiliness": 0.35,
-            "uneven_texture": 0.28,
+            "acne_like": 0.0,
+            "pigmentation": 0.0,
+            "dark_spots": 0.0,
+            "redness": 0.0,
+            "dryness": 0.0,
+            "oiliness": 0.0,
+            "uneven_texture": 0.0,
         }
 
     # Evaluate all 7 canonical concerns
@@ -395,6 +415,12 @@ def generate_personalized_profile(
             "skin_type": skin_type,
             "sensitivity": sensitivity,
             "routine_style": routine_style,
+            "has_reliable_image_analysis": has_reliable_image_analysis,
+            "analysis_method": (analysis_record or {}).get("analysis_method", "USER_INPUT_ONLY" if not has_reliable_image_analysis else "CV_BASELINE"),
+            "analysis_status": (analysis_record or {}).get("analysis_status", "NONE" if not has_reliable_image_analysis else "PARTIAL"),
+            "ai_scores": ai_scores,
+            "regional_analysis": (analysis_record or {}).get("regional_analysis", {}),
+            "preferences": user_preferences,
         },
         "priorities": [
             {

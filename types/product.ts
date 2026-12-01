@@ -9,16 +9,20 @@ export interface ProductFactorScores {
   ingredient_match: number;
   concern_match: number;
   skin_type_match: number;
-  sensitivity_match: number;
+  image_signal_match?: number;
+  ingredient_compatibility?: number;
+  sensitivity_match?: number;
   preference_match: number;
-  rating_quality: number;
-  review_quality: number;
+  product_quality?: number;
+  rating_quality?: number;
+  review_quality?: number;
 }
 
 export interface ProductExplanation {
   summary: string;
   bullets: string[];
   matching_actives: string[];
+  matched_signals?: string[];
   caution_note?: string | null;
   patch_test_recommended: boolean;
 }
@@ -91,6 +95,19 @@ export interface ProductRecommendationSession {
   ingredient_match_id?: string | null;
   skin_type: string;
   sensitivity: string;
+  recommendation_mode?: "image_personalized" | "general_preference_fallback" | string;
+  fallback_notice?: string | null;
+  traceability?: {
+    recommendation_mode: string;
+    is_image_backed: boolean;
+    fallback_notice?: string | null;
+    detected_visual_signals?: Array<{ signal: string; score: number }>;
+    detected_skin_type?: string;
+    prioritized_concerns?: string[];
+    ingredient_categories?: string[];
+    hard_filters_applied?: string[];
+    filtered_out_count?: number;
+  };
   top_recommendations: RecommendedProduct[];
   grouped_by_category: {
     cleansers?: RecommendedProduct[];
