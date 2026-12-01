@@ -26,7 +26,7 @@ for route in web_routes:
     print(f"  [PASS] {route} -> 200 OK")
 
 print("\n--- 2. Testing Auth & Profile Endpoints ---")
-test_email = f"clinician_{uuid.uuid4().hex[:6]}@skinsense.ai"
+test_email = f"clinician_{uuid.uuid4().hex[:6]}@example.com"
 reg_res = client.post(
     f"{BASE_API}/api/v1/auth/register",
     json={

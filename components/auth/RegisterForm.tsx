@@ -41,16 +41,6 @@ export const RegisterForm: React.FC = () => {
     if (serverError) setServerError(null);
   };
 
-  const handleQuickFill = () => {
-    setFormData({
-      fullName: "Dr. Elena Vance",
-      email: "elena.vance@skinsense.ai",
-      password: "SkinSense@2026Safe",
-      confirmPassword: "SkinSense@2026Safe",
-    });
-    setErrors({});
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setServerError(null);
@@ -196,18 +186,14 @@ export const RegisterForm: React.FC = () => {
         </Button>
       </div>
 
-      {/* Demo helper */}
+      {/* Security note */}
       <div className="flex items-center justify-between pt-2 text-xs text-slate-500 border-t border-slate-100">
-        <button
-          type="button"
-          onClick={handleQuickFill}
-          className="text-teal-600 hover:text-teal-700 font-medium underline underline-offset-2"
-        >
-          Auto-fill sample data
-        </button>
+        <span className="text-[11px] text-slate-400">
+          Passwords are salted & hashed before storage
+        </span>
         <div className="flex items-center gap-1 text-slate-400">
           <ShieldCheck className="w-3.5 h-3.5 text-teal-600" />
-          <span>PostgreSQL Auth Ready</span>
+          <span>Encrypted Auth</span>
         </div>
       </div>
 

@@ -22,47 +22,34 @@ DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
 
 def seed_users(db: Session):
-    """Seeds test users with secure bcrypt hashed passwords."""
+    """Seeds an optional development test user strictly from environment variables."""
+    dev_email = os.getenv("DEV_SEED_USER_EMAIL", "").strip().lower()
+    dev_password = os.getenv("DEV_SEED_USER_PASSWORD", "")
+    dev_name = os.getenv("DEV_SEED_USER_NAME", "SkinSense Dev User").strip()
+
+    if not dev_email or not dev_password:
+        print("[Seed] Skipping dev user seeding (set DEV_SEED_USER_EMAIL and DEV_SEED_USER_PASSWORD in env to seed a dev user).")
+        return
+
     test_users = [
         {
-            "id": "usr_elena_vance_2026",
-            "name": "Dr. Elena Vance",
-            "email": "elena.vance@skinsense.ai",
-            "password": "SkinSense@2026Safe",
+            "id": "usr_dev_seeded_2026",
+            "name": dev_name,
+            "email": dev_email,
+            "password": dev_password,
             "profile": {
                 "skin_type": "combination",
                 "sensitivity": "medium",
                 "current_routine": "balanced",
                 "age_range": "25_34",
-                "gender": "female",
-                "concerns": ["acne_like", "oiliness", "pigmentation"],
+                "gender": "prefer_not_to_say",
+                "concerns": ["oiliness", "pigmentation"],
                 "preferences": {
                     "routineStyle": "balanced",
                     "fragranceFree": True,
                     "crueltyFree": True,
                     "budget": "moderate",
                     "primaryGoal": "brightening",
-                },
-            },
-        },
-        {
-            "id": "usr_test_default_2026",
-            "name": "Test User",
-            "email": "test@skinsense.ai",
-            "password": "Password123!",
-            "profile": {
-                "skin_type": "normal",
-                "sensitivity": "low",
-                "current_routine": "minimalist",
-                "age_range": "18_24",
-                "gender": "prefer_not_to_say",
-                "concerns": ["dryness"],
-                "preferences": {
-                    "routineStyle": "minimalist",
-                    "fragranceFree": True,
-                    "crueltyFree": False,
-                    "budget": "budget",
-                    "primaryGoal": "hydration",
                 },
             },
         },

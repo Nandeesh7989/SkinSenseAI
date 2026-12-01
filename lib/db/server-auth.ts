@@ -1,7 +1,8 @@
 /**
  * SkinSense AI - Server-Side Authentication & User Persistence
  * Built-in Node crypto (PBKDF2/SHA512 with 100,000 iterations & cryptographic salt)
- * Runs natively in Next.js Serverless & Node runtimes on Render, Vercel, and local dev.
+ * plus AES-256-GCM encrypted HttpOnly account vault fallback for stateless hosts
+ * (Vercel Serverless & Render Free Tier) when no external DB is connected.
  */
 import crypto from "crypto";
 import fs from "fs";
@@ -17,7 +18,110 @@ export interface ServerUser {
   createdAt: string;
 }
 
-const JWT_SECRET = process.env.JWT_SECRET_KEY || "skinsense-production-ai-auth-secret-key-v3-2026";
+export const VAULT_COOKIE_NAME = "skinsense_vault";
+const MAX_VAULT_USERS = 5;
+
+let cachedSecret: string | null = null;
+
+function getJwtSecret(): string {
+  if (cachedSecret) return cachedSecret;
+
+  const envSecret =
+    process.env.JWT_SECRET_KEY ||
+    process.env.AUTH_SECRET ||
+    process.env.NEXTAUTH_SECRET;
+  if (envSecret && envSecret.trim().length >= 16) {
+    cachedSecret = envSecret.trim();
+    return cachedSecret;
+  }
+
+  const isEphemeralCloud =
+    Boolean(process.env.VERCEL) ||
+    Boolean(process.env.RENDER) ||
+    Boolean(process.env.RENDER_SERVICE_ID) ||
+    process.env.NODE_ENV === "production";
+
+  if (!isEphemeralCloud) {
+    const primaryDir = path.join(process.cwd(), "data");
+    const secretFile = path.join(primaryDir, ".jwt_secret");
+    try {
+      if (!fs.existsSync(primaryDir)) {
+        fs.mkdirSync(primaryDir, { recursive: true });
+      }
+      if (fs.existsSync(secretFile)) {
+        const existing = fs.readFileSync(secretFile, "utf-8").trim();
+        if (existing.length >= 16) {
+          cachedSecret = existing;
+          return cachedSecret;
+        }
+      }
+      const generated = crypto.randomBytes(32).toString("hex");
+      fs.writeFileSync(secretFile, generated, "utf-8");
+      cachedSecret = generated;
+      return cachedSecret;
+    } catch {
+      // Fall through to deterministic runtime key
+    }
+  }
+
+  console.warn(
+    "[ServerAuth] JWT_SECRET_KEY env var is not set; using deployment-scoped fallback. Configure JWT_SECRET_KEY in your hosting environment variables."
+  );
+  const runtimeSeed = [
+    process.env.VERCEL_PROJECT_ID || "",
+    process.env.VERCEL_GIT_REPO_ID || "",
+    process.env.RENDER_SERVICE_ID || "",
+    process.cwd(),
+    "skinsense-runtime-kdf-v1",
+  ].join(":");
+  cachedSecret = crypto.createHash("sha256").update(runtimeSeed).digest("hex");
+  return cachedSecret;
+}
+
+function getVaultKey(): Buffer {
+  return crypto.createHash("sha256").update(getJwtSecret()).digest();
+}
+
+export function encryptVault(usersList: ServerUser[]): string {
+  const trimmed = usersList.slice(-MAX_VAULT_USERS);
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", getVaultKey(), iv);
+  const plaintext = Buffer.from(JSON.stringify(trimmed), "utf-8");
+  const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+  return `${iv.toString("base64url")}.${authTag.toString("base64url")}.${encrypted.toString("base64url")}`;
+}
+
+export function decryptVault(cookieValue?: string): ServerUser[] {
+  if (!cookieValue) return [];
+  try {
+    const parts = cookieValue.split(".");
+    if (parts.length !== 3) return [];
+    const [ivB64, tagB64, dataB64] = parts;
+    const iv = Buffer.from(ivB64, "base64url");
+    const authTag = Buffer.from(tagB64, "base64url");
+    const encrypted = Buffer.from(dataB64, "base64url");
+
+    const decipher = crypto.createDecipheriv("aes-256-gcm", getVaultKey(), iv);
+    decipher.setAuthTag(authTag);
+    const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()]);
+    const parsed = JSON.parse(decrypted.toString("utf-8"));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function upsertVaultCookie(
+  existingCookie: string | undefined,
+  user: ServerUser
+): string {
+  const vaultUsers = decryptVault(existingCookie).filter(
+    (u) => u.email.toLowerCase() !== user.email.toLowerCase()
+  );
+  vaultUsers.push(user);
+  return encryptVault(vaultUsers);
+}
 
 // Resolve storage file location safely (with /tmp fallback for Vercel/Render read-only filesystem)
 function getStoragePath(): string {
@@ -31,31 +135,48 @@ function getStoragePath(): string {
     fs.unlinkSync(testFile);
     return path.join(primaryDir, "users_auth.json");
   } catch {
-    // If working directory is read-only (e.g. AWS Lambda / Vercel Serverless)
     return path.join("/tmp", "skinsense_users_auth.json");
   }
 }
 
-// In-memory cache for fast lookup and serverless execution
 let memoryUsers: Record<string, ServerUser> | null = null;
 
-function hashPassword(password: string, salt?: string): { hash: string; salt: string } {
+function hashPassword(
+  password: string,
+  salt?: string
+): { hash: string; salt: string } {
   const activeSalt = salt || crypto.randomBytes(16).toString("hex");
-  const hash = crypto.pbkdf2Sync(password, activeSalt, 100000, 64, "sha512").toString("hex");
+  const hash = crypto
+    .pbkdf2Sync(password, activeSalt, 100000, 64, "sha512")
+    .toString("hex");
   return { hash, salt: activeSalt };
 }
 
-function verifyPassword(password: string, storedHash: string, salt: string): boolean {
+function verifyPassword(
+  password: string,
+  storedHash: string,
+  salt: string
+): boolean {
   try {
     const { hash } = hashPassword(password, salt);
-    return crypto.timingSafeEqual(Buffer.from(hash, "hex"), Buffer.from(storedHash, "hex"));
+    return crypto.timingSafeEqual(
+      Buffer.from(hash, "hex"),
+      Buffer.from(storedHash, "hex")
+    );
   } catch {
     return false;
   }
 }
 
-export function createServerToken(payload: { id: string; email: string; name: string }): string {
-  const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+export function createServerToken(payload: {
+  id: string;
+  email: string;
+  name: string;
+}): string {
+  const secret = getJwtSecret();
+  const header = Buffer.from(
+    JSON.stringify({ alg: "HS256", typ: "JWT" })
+  ).toString("base64url");
   const claims = Buffer.from(
     JSON.stringify({
       sub: payload.id,
@@ -68,63 +189,71 @@ export function createServerToken(payload: { id: string; email: string; name: st
   ).toString("base64url");
 
   const signature = crypto
-    .createHmac("sha256", JWT_SECRET)
+    .createHmac("sha256", secret)
     .update(`${header}.${claims}`)
     .digest("base64url");
 
   return `${header}.${claims}.${signature}`;
 }
 
-export function verifyServerToken(token: string): { id: string; email: string; name: string } | null {
+export function verifyServerToken(
+  token: string
+): { id: string; email: string; name: string } | null {
   try {
+    const secret = getJwtSecret();
     const parts = token.split(".");
     if (parts.length !== 3) return null;
     const [header, claims, signature] = parts;
     const expected = crypto
-      .createHmac("sha256", JWT_SECRET)
+      .createHmac("sha256", secret)
       .update(`${header}.${claims}`)
       .digest("base64url");
 
-    if (!crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) {
+    if (
+      signature.length !== expected.length ||
+      !crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))
+    ) {
       return null;
     }
 
-    const payload = JSON.parse(Buffer.from(claims, "base64url").toString("utf-8"));
+    const payload = JSON.parse(
+      Buffer.from(claims, "base64url").toString("utf-8")
+    );
     if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) {
-      return null; // Expired
+      return null;
     }
-    return { id: payload.sub || payload.id, email: payload.email, name: payload.name };
+    return {
+      id: payload.sub || payload.id,
+      email: payload.email,
+      name: payload.name,
+    };
   } catch {
     return null;
   }
 }
 
-function getInitialSeededUsers(): Record<string, ServerUser> {
+function getEnvSeededUsers(): Record<string, ServerUser> {
   const users: Record<string, ServerUser> = {};
+  if (process.env.NODE_ENV === "production") {
+    return users;
+  }
 
-  // Seed 1: Dr. Elena Vance
-  const elena = hashPassword("SkinSense@2026Safe");
-  users["elena.vance@skinsense.ai"] = {
-    id: "usr_elena_vance_2026",
-    name: "Dr. Elena Vance",
-    email: "elena.vance@skinsense.ai",
-    passwordHash: elena.hash,
-    salt: elena.salt,
-    role: "user",
-    createdAt: new Date().toISOString(),
-  };
+  const devEmail = process.env.DEV_SEED_USER_EMAIL?.trim().toLowerCase();
+  const devPassword = process.env.DEV_SEED_USER_PASSWORD;
+  const devName = process.env.DEV_SEED_USER_NAME?.trim() || "SkinSense Dev User";
 
-  // Seed 2: Test User
-  const testUser = hashPassword("Password123!");
-  users["test@skinsense.ai"] = {
-    id: "usr_test_default_2026",
-    name: "Test User",
-    email: "test@skinsense.ai",
-    passwordHash: testUser.hash,
-    salt: testUser.salt,
-    role: "user",
-    createdAt: new Date().toISOString(),
-  };
+  if (devEmail && devPassword) {
+    const { hash, salt } = hashPassword(devPassword);
+    users[devEmail] = {
+      id: "usr_dev_seeded",
+      name: devName,
+      email: devEmail,
+      passwordHash: hash,
+      salt,
+      role: "user",
+      createdAt: new Date().toISOString(),
+    };
+  }
 
   return users;
 }
@@ -143,7 +272,7 @@ function loadUsers(): Record<string, ServerUser> {
     console.warn("[ServerAuth] Warning loading users file:", err);
   }
 
-  memoryUsers = getInitialSeededUsers();
+  memoryUsers = getEnvSeededUsers();
   persistUsers(memoryUsers);
   return memoryUsers;
 }
@@ -161,10 +290,25 @@ function persistUsers(users: Record<string, ServerUser>): void {
 export function registerServerUser(
   fullName: string,
   email: string,
-  password: string
-): { success: boolean; user?: { id: string; name: string; email: string; created_at: string }; token?: string; error?: string } {
+  password: string,
+  existingVaultCookie?: string
+): {
+  success: boolean;
+  user?: { id: string; name: string; email: string; created_at: string };
+  token?: string;
+  vaultCookie?: string;
+  error?: string;
+} {
   const normalizedEmail = email.trim().toLowerCase();
   const users = loadUsers();
+
+  // Hydrate any vault users from cookie so duplicate checks remain accurate across cold starts
+  for (const vu of decryptVault(existingVaultCookie)) {
+    const vEmail = vu.email.toLowerCase();
+    if (!users[vEmail]) {
+      users[vEmail] = vu;
+    }
+  }
 
   if (users[normalizedEmail]) {
     return {
@@ -187,7 +331,13 @@ export function registerServerUser(
   users[normalizedEmail] = newUser;
   persistUsers(users);
 
-  const token = createServerToken({ id: newUser.id, email: newUser.email, name: newUser.name });
+  const token = createServerToken({
+    id: newUser.id,
+    email: newUser.email,
+    name: newUser.name,
+  });
+  const vaultCookie = upsertVaultCookie(existingVaultCookie, newUser);
+
   return {
     success: true,
     user: {
@@ -197,16 +347,37 @@ export function registerServerUser(
       created_at: newUser.createdAt,
     },
     token,
+    vaultCookie,
   };
 }
 
 export function loginServerUser(
   email: string,
-  password: string
-): { success: boolean; user?: { id: string; name: string; email: string; created_at: string }; token?: string; error?: string } {
+  password: string,
+  existingVaultCookie?: string
+): {
+  success: boolean;
+  user?: { id: string; name: string; email: string; created_at: string };
+  token?: string;
+  vaultCookie?: string;
+  error?: string;
+} {
   const normalizedEmail = email.trim().toLowerCase();
   const users = loadUsers();
-  const user = users[normalizedEmail];
+  let user = users[normalizedEmail];
+
+  // Recover user across serverless cold starts / 24h Render restarts from encrypted HttpOnly vault
+  if (!user && existingVaultCookie) {
+    const vaultUsers = decryptVault(existingVaultCookie);
+    const match = vaultUsers.find(
+      (u) => u.email.toLowerCase() === normalizedEmail
+    );
+    if (match) {
+      user = match;
+      users[normalizedEmail] = match;
+      persistUsers(users);
+    }
+  }
 
   if (!user) {
     return {
@@ -223,7 +394,13 @@ export function loginServerUser(
     };
   }
 
-  const token = createServerToken({ id: user.id, email: user.email, name: user.name });
+  const token = createServerToken({
+    id: user.id,
+    email: user.email,
+    name: user.name,
+  });
+  const vaultCookie = upsertVaultCookie(existingVaultCookie, user);
+
   return {
     success: true,
     user: {
@@ -233,5 +410,6 @@ export function loginServerUser(
       created_at: user.createdAt,
     },
     token,
+    vaultCookie,
   };
 }

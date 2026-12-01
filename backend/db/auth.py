@@ -5,6 +5,8 @@ and FastAPI dependencies for user authentication and data isolation.
 """
 from datetime import datetime, timedelta
 import os
+from pathlib import Path
+import secrets
 from typing import Optional, Dict, Any
 import bcrypt
 import jwt
@@ -15,8 +17,24 @@ from sqlalchemy.orm import Session
 from db.database import get_db
 from db.models import UserModel
 
+def _resolve_jwt_secret() -> str:
+    env_secret = os.getenv("JWT_SECRET_KEY", "").strip()
+    if len(env_secret) >= 16:
+        return env_secret
+    secret_path = Path(__file__).resolve().parent.parent / ".jwt_secret"
+    try:
+        if secret_path.exists():
+            stored = secret_path.read_text(encoding="utf-8").strip()
+            if len(stored) >= 16:
+                return stored
+        generated = secrets.token_hex(32)
+        secret_path.write_text(generated, encoding="utf-8")
+        return generated
+    except Exception:
+        return secrets.token_hex(32)
+
 # Configuration
-JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "skinsense-production-ai-auth-secret-key-v3-2026")
+JWT_SECRET_KEY = _resolve_jwt_secret()
 JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "10080"))  # 7 days
 

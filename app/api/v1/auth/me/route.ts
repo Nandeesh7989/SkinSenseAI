@@ -15,11 +15,14 @@ export async function GET(req: Request) {
 
     const token = authHeader.substring(7);
 
-    // 1. Try forwarding to FastAPI backend if available
-    const backendUrl = process.env.BACKEND_API_URL || "http://127.0.0.1:8000";
+    // 1. Try forwarding to FastAPI backend if configured or running locally
+    const configuredBackend = process.env.BACKEND_API_URL?.trim();
+    const backendUrl = configuredBackend || "http://127.0.0.1:8000";
+    const timeoutMs = configuredBackend ? 15000 : 1200;
+
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 1200);
+      const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
       const fastApiResponse = await fetch(`${backendUrl}/api/v1/auth/me`, {
         method: "GET",
@@ -28,8 +31,8 @@ export async function GET(req: Request) {
       });
       clearTimeout(timeoutId);
 
-      if (fastApiResponse.ok) {
-        const data = await fastApiResponse.json();
+      const data = await fastApiResponse.json().catch(() => ({}));
+      if (fastApiResponse.ok || (fastApiResponse.status >= 400 && fastApiResponse.status < 500)) {
         return NextResponse.json(data, { status: fastApiResponse.status });
       }
     } catch {

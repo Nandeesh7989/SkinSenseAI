@@ -51,11 +51,13 @@ wheels/
 backend/storage/skin-images/*
 !backend/storage/skin-images/.gitkeep
 
-# SQLite database files
+# SQLite database files & local runtime secrets
 *.db
 *.sqlite
 *.sqlite3
 data/users_auth.json
+data/.jwt_secret
+backend/.jwt_secret
 
 # Operating System Files
 .DS_Store

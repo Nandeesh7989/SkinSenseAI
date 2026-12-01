@@ -13,6 +13,8 @@ DEFAULT_DB_PATH = BASE_DIR / "skinsense.db"
 DEFAULT_DB_URL = f"sqlite:///{DEFAULT_DB_PATH.as_posix()}"
 
 DATABASE_URL = os.getenv("DATABASE_URL", DEFAULT_DB_URL)
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
 
 # Configure SQLite engine with foreign key enforcement and multi-thread support for FastAPI
 connect_args = {}

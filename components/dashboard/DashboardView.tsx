@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { User } from "@/types/user";
 import { UserProfile } from "@/types/profile";
-import { getCurrentUser, logoutUser } from "@/lib/auth/auth-service";
+import { getCurrentUser, logoutUser, verifyActiveSession } from "@/lib/auth/auth-service";
 import { getUserProfile } from "@/lib/api/profile-service";
 import { getUserSkinImages } from "@/lib/api/image-service";
 import { SkinImageRecord } from "@/types/image";
@@ -71,6 +71,12 @@ export const DashboardView: React.FC = () => {
       return;
     }
     setUser(currentUser);
+
+    verifyActiveSession().then((isValid) => {
+      if (!isValid) {
+        router.push("/login");
+      }
+    });
 
     const currentProfile = getUserProfile();
     setProfile(currentProfile);

@@ -17,3 +17,5 @@ services:
         value: 10000
       - key: ALLOWED_ORIGINS
         value: "*"
+      - key: JWT_SECRET_KEY
+        generateValue: true

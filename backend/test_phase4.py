@@ -67,7 +67,7 @@ def run_phase4_tests():
     # 2. AUTH & CLINICAL PROFILE SETUP
     # --------------------------------------------------------------------------
     print("\n[Step 2] Authenticating User & Establishing Clinical Profile Baseline...")
-    test_email = f"clinician_p4_{uuid.uuid4().hex[:6]}@skinsense.ai"
+    test_email = f"clinician_p4_{uuid.uuid4().hex[:6]}@example.com"
     reg_res = client.post(
         f"{BASE_API}/api/v1/auth/register",
         json={

@@ -40,6 +40,7 @@ export async function registerUser(input: RegisterInput): Promise<AuthResponse> 
       headers: {
         "Content-Type": "application/json",
       },
+      credentials: "same-origin",
       body: JSON.stringify({
         full_name: input.fullName.trim(),
         email: input.email.trim().toLowerCase(),
@@ -103,6 +104,7 @@ export async function loginUser(input: LoginInput): Promise<AuthResponse> {
       headers: {
         "Content-Type": "application/json",
       },
+      credentials: "same-origin",
       body: JSON.stringify({
         email: input.email.trim().toLowerCase(),
         password: input.password,

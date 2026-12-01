@@ -53,7 +53,7 @@ def run_tests():
 
     # 2. Auth & Questionnaire Profile
     print("\n[Step 2] Authenticating User & Creating Clinical Profile Baseline...")
-    test_email = f"eval_{uuid.uuid4().hex[:6]}@skinsense.ai"
+    test_email = f"eval_{uuid.uuid4().hex[:6]}@example.com"
     reg_res = client.post(
         f"{BASE_API}/api/v1/auth/register",
         json={
